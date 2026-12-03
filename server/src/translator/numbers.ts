@@ -44,9 +44,9 @@ const ENGLISH_SCALES: NumberStyle["scales"] = [
  * 1 234,5 · 1'000 · 15.10.2026. A separator counts only between two digits, so
  * the full stop after "in 2026." is not part of the number.
  */
-const NUMBER = /\d+(?:[.,'’    ]\d+)*/g;
+const NUMBER = /\d+(?:[.,'’ \u00a0\u2009\u202f]\d+)*/g;
 const SEPARATOR = /[^\d]/g;
-const SPACES = /[    ]/g;
+const SPACES = /[ \u00a0\u2009\u202f]/g;
 
 /** A 12-hour time in the English: 11:59pm, 5 p.m., 9:30 AM. */
 const TIME_12H = /\b(\d{1,2})(?::(\d{2}))?\s?([ap])\.?m\b\.?/gi;
