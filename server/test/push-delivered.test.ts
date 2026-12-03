@@ -1,32 +1,40 @@
-// Notifications received, counted with no id (Yurii, 27 Nov 2026).
+// Notifications received, counted with no id (Yurii, 27 Nov 2026), in Workers
+// Analytics Engine, not D1 (Roman's review of #359).
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import type { Env } from "../src/env";
 import { pushDelivered } from "../src/push/delivered";
 
-const rows = () =>
-  env.DB.prepare("SELECT day, lang, platform, received FROM push_delivered ORDER BY lang, platform").all().then((r) => r.results);
+function counted() {
+  const points: AnalyticsEngineDataPoint[] = [];
+  const dataset = { writeDataPoint: (p?: AnalyticsEngineDataPoint) => void points.push(p ?? {}) } as AnalyticsEngineDataset;
+  return { env: { ...(env as Env), PUSH_RECEIVED: dataset }, points };
+}
 
 describe("POST /v1/push/delivered", () => {
-  it("adds one per notification received, by day, language and platform", async () => {
-    const day = new Date("2026-11-27T10:00:00Z");
-    await pushDelivered({ lang: "uk", platform: "android" }, env, day);
-    await pushDelivered({ lang: "uk", platform: "android" }, env, day);
-    await pushDelivered({ lang: "en", platform: "ios" }, env, day);
-    await pushDelivered({ lang: "uk", platform: "android" }, env, new Date("2026-11-28T00:01:00Z"));
-    expect(await rows()).toEqual([
-      { day: "2026-11-27", lang: "en", platform: "ios", received: 1 },
-      { day: "2026-11-27", lang: "uk", platform: "android", received: 2 },
-      { day: "2026-11-28", lang: "uk", platform: "android", received: 1 },
+  it("writes one data point per notification received: its language and platform, nothing else", () => {
+    const { env: e, points } = counted();
+    expect(pushDelivered({ lang: "uk", platform: "android" }, e).status).toBe(204);
+    expect(pushDelivered({ lang: "en", platform: "ios", token: "abc", id: 7 }, e).status).toBe(204);
+    expect(points).toEqual([
+      { blobs: ["uk", "android"], indexes: ["android"] },
+      { blobs: ["en", "ios"], indexes: ["ios"] },
     ]);
   });
 
-  it("takes only a language and a platform it knows, and nothing that identifies the phone", async () => {
+  it("takes only a language and a platform it knows", () => {
+    const { env: e, points } = counted();
     for (const body of [null, {}, { lang: "xx", platform: "ios" }, { lang: "en", platform: "web" }, { lang: "en" }]) {
-      expect((await pushDelivered(body, env)).status).toBe(400);
+      expect(pushDelivered(body, e).status).toBe(400);
     }
-    expect(await rows()).toEqual([]);
-    const columns = await env.DB.prepare("SELECT name FROM pragma_table_info('push_delivered')").all<{ name: string }>();
-    expect(columns.results.map((c) => c.name)).toEqual(["day", "lang", "platform", "received"]);
+    expect(points).toEqual([]);
+  });
+
+  it("never touches D1", () => {
+    const { env: e, points } = counted();
+    const noDb = { ...e, DB: { prepare: () => { throw new Error("D1 used"); } } as unknown as D1Database };
+    expect(pushDelivered({ lang: "es", platform: "android" }, noDb).status).toBe(204);
+    expect(points).toHaveLength(1);
   });
 
   it("answers 204 through the API, and 405 to a GET", async () => {

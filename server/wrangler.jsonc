@@ -23,6 +23,12 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Notifications received on phones (POST /v1/push/delivered, src/push/delivered.ts):
+  // counted in Workers Analytics Engine, not D1, so a flood of reports can never use
+  // up D1's 100,000 rows written a day that the fetcher needs (Roman's review of #359).
+  // Its own free allowance: 100,000 data points a day; past that, counts are lost,
+  // nothing else. Read with `npm run push:received` (docs/setup.md).
+  "analytics_engine_datasets": [{ "binding": "PUSH_RECEIVED", "dataset": "push_received" }],
   // Workers AI writes the article summaries (item 7, docs/style-guide.md).
   "ai": { "binding": "AI" },
   // The fetcher every minute, the summarizer every odd minute and the translator
