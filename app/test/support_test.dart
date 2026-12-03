@@ -648,7 +648,7 @@ void main() {
     }
 
     test('the policy is dated 27 November 2026 (purchases on Google Play, '
-        '#349)', () {
+        '#349; notifications counted, Yurii)', () {
       expect(policyUpdated, DateTime(2026, 11, 27));
     });
   });
