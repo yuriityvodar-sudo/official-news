@@ -122,7 +122,7 @@ export const chat = (content: unknown, finishReason = "stop") => ({
   choices: [{ message: { role: "assistant", content }, finish_reason: finishReason }],
 });
 
-export type Reply = string | { status: number; body?: unknown } | Error;
+export type Reply = string | { status: number; body?: unknown; headers?: Record<string, string> } | Error;
 
 export interface ApiRequest {
   url: string;
@@ -162,8 +162,8 @@ export function fakeApis(replies: Record<string, Reply[]> = {}, { delayMs = 0 } 
       if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
       const reply = replies[provider]?.shift() ?? answer(lang);
       if (reply instanceof Error) throw reply;
-      const { status, body: out } = typeof reply === "string" ? { status: 200, body: chat(reply) } : reply;
-      return new Response(JSON.stringify(out ?? {}), { status, headers: { "content-type": "application/json" } });
+      const { status, body: out, headers = {} } = typeof reply === "string" ? { status: 200, body: chat(reply) } : reply;
+      return new Response(JSON.stringify(out ?? {}), { status, headers: { "content-type": "application/json", ...headers } });
     } finally {
       inFlight[kind]--;
     }

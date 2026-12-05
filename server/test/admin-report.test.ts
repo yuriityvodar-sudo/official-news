@@ -4,7 +4,7 @@
 import { env as workers } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { AdminEnv } from "../src/admin/env";
-import { dailyReport, kyivDate, windowDates } from "../src/admin/report";
+import { dailyReport, kyivDate, translatorCalls, windowDates } from "../src/admin/report";
 
 describe("the report's days", () => {
   it("end yesterday in Kyiv, also just after midnight there", () => {
@@ -133,5 +133,23 @@ describe("the daily report", () => {
     expect(asked.filter((u) => u.includes(":batchRunReports"))).toHaveLength(5);
     expect(asked.filter((u) => u.includes(":runRealtimeReport"))).toHaveLength(1);
     expect(asked.filter((u) => u.includes("searchconsole"))).toHaveLength(4);
+  });
+});
+
+describe("the translator's calls in the report (#46)", () => {
+  it("lists each model's calls a day, the last 7 days, newest first", async () => {
+    await workers.DB.batch(
+      [
+        ["2026-12-04", "groq:qwen/qwen3.8-27b", 40, 80, 0, 60],
+        ["2026-12-05", "groq:openai/gpt-oss-120b", 30, 59, 2, null],
+        ["2026-11-27", "groq:openai/gpt-oss-20b", 9, 9, 0, 900],
+      ].map((r) =>
+        workers.DB.prepare("INSERT INTO translator_calls (day, model, calls, stories, limited, remaining) VALUES (?, ?, ?, ?, ?, ?)").bind(...r),
+      ),
+    );
+    expect(await translatorCalls(workers, new Date("2026-12-05T10:00:00Z"))).toEqual([
+      { label: "2026-12-05 gpt-oss-120b", values: [30, 59, 2, -1] },
+      { label: "2026-12-04 qwen3.8-27b", values: [40, 80, 0, 60] },
+    ]);
   });
 });

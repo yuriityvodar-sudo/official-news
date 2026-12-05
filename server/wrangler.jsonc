@@ -31,6 +31,9 @@
   // can take about an hour to start firing (#50).
   "triggers": { "crons": ["* * * * *", "1-59/2 * * * *", "0-58/2 * * * *", "17 3 * * *"] },
   "observability": { "enabled": true },
+  // The translator's switch (#46): news summaries per AI call, "2" or "1" (one
+  // at a time, as before 5 Dec 2026). storiesPerCall in src/translator.
+  "vars": { "TRANSLATION_STORIES_PER_CALL": "2" },
   // Workers Caching (#121): Cloudflare's cache in front of the Worker keeps what the API
   // marks with Cache-Control (LIST_CACHE and ARTICLE_CACHE in src/api/index.ts).
   "cache": { "enabled": true }

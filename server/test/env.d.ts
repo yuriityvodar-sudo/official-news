@@ -9,6 +9,8 @@ declare global {
       TEST_CRONS: string[];
       /** The country of each source in docs/sources.csv, once each. */
       TEST_SOURCE_COUNTRIES: string[];
+      /** TRANSLATION_STORIES_PER_CALL as wrangler.jsonc deploys it (the tests' own is "1"). */
+      TEST_STORIES_PER_CALL: string;
     }
     interface GlobalProps {
       mainModule: typeof import("../src/index");
