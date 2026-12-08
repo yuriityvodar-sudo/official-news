@@ -94,6 +94,8 @@ export interface AppleStore {
   /** When Apple last had nothing new for us. */
   checked: string | null;
   instances: Record<string, Instance>;
+  /** The column names of the last file read of each report, to see what Apple gives. */
+  columns?: Partial<Record<ReportKind, string[]>>;
 }
 
 /** Apple makes its reports once a day, so it is asked at most this often. */
@@ -149,8 +151,14 @@ export interface AppleStatus {
   request: string | null;
   reports: Partial<Record<ReportKind, string>>;
   instancesRead: number;
+  /** Instances waiting for the next view: above 0, the days are not complete yet. */
+  left: number;
   error: string | null;
 }
+
+/** Said next to Apple's numbers while some of its files are still to be read; empty when none are. */
+export const appleLeft = (status: AppleStatus) =>
+  status.left ? ` Not complete yet: ${status.left} of Apple's daily files are still to be read, 6 each time the page is opened.` : "";
 
 /**
  * Makes sure the ongoing report request exists, then reads up to `max` daily
@@ -159,7 +167,7 @@ export interface AppleStatus {
  * shows the error instead, with the days it already has.
  */
 export async function syncApple(env: AdminEnv, fetcher: typeof fetch = fetch, now = new Date(), max = 6): Promise<{ status: AppleStatus; store: AppleStore }> {
-  const status: AppleStatus = { request: null, reports: {}, instancesRead: 0, error: null };
+  const status: AppleStatus = { request: null, reports: {}, instancesRead: 0, left: 0, error: null };
   let store: AppleStore = { checked: null, instances: {} };
   try {
     const [kept, knownRequest, knownReports] = await Promise.all([
@@ -199,23 +207,38 @@ export async function syncApple(env: AdminEnv, fetcher: typeof fetch = fetch, no
         })),
       ),
     );
-    const unread = listed.flat().filter((i) => !store.instances[i.id]);
-    const read = await Promise.all(
-      unread.slice(0, max).map(async ({ id, kind, processed }): Promise<[string, Instance]> => {
+    // The newest first, both reports together, so a part read is the latest days of each.
+    const unread = listed
+      .flat()
+      .filter((i) => !store.instances[i.id])
+      .sort((a, b) => b.processed.localeCompare(a.processed));
+    const columns = { ...store.columns };
+    const tried = await Promise.allSettled(
+      unread.slice(0, max).map(async ({ id, kind, processed }): Promise<[string, Instance][]> => {
+        let files = 0;
         const days = new Map<string, AppleDay>();
         for (const segment of list(await asc(env, fetcher, `/analyticsReportInstances/${id}/segments`, jwt))) {
           const url = segment.attributes?.url;
           if (typeof url !== "string") continue;
           const file = await fetcher(url);
           if (!file.ok) throw new Error(`App Store Connect: a report file answered HTTP ${file.status}`);
-          sumRows(kind, await tsvRows(await file.arrayBuffer()), days);
+          const rows = await tsvRows(await file.arrayBuffer());
+          if (rows[0]) columns[kind] = Object.keys(rows[0]);
+          sumRows(kind, rows, days);
+          files++;
         }
-        return [id, { kind, processed, days: Object.fromEntries(days) }];
+        // Listed before its files are there: left unread, for the next check.
+        return files ? [[id, { kind, processed, days: Object.fromEntries(days) }]] : [];
       }),
     );
+    // Each file on its own: one that fails is tried again, the others are kept.
+    const read = tried.flatMap((t) => (t.status === "fulfilled" ? t.value : []));
+    const refused = tried.find((t) => t.status === "rejected");
     status.instancesRead = read.length;
-    store = { checked: unread.length > max ? null : now.toISOString(), instances: { ...store.instances, ...Object.fromEntries(read) } };
+    status.left = Math.max(0, unread.length - max);
+    store = { checked: status.left || refused ? null : now.toISOString(), instances: { ...store.instances, ...Object.fromEntries(read) }, columns };
     await env.ADMIN_KV.put(KV.instances, JSON.stringify(store));
+    if (refused) throw refused.reason;
   } catch (error) {
     status.error = String(error instanceof Error ? error.message : error).replace(/[<>&]/g, "");
   }
@@ -283,15 +306,16 @@ const top = (map: Record<string, number>) =>
     .slice(0, 10);
 
 /** The Downloads tab: what Apple reported for the last 30 days, with where downloads and page views came from. */
-export async function downloadsTab(env: AdminEnv, fetcher: typeof fetch = fetch, now = new Date()): Promise<string> {
+export async function downloadsTab(env: AdminEnv, fetcher: typeof fetch = fetch, now = new Date(), notWhole: () => void = () => {}): Promise<string> {
   const { status, store } = await syncApple(env, fetcher, now);
+  if (status.error || status.left) notWhole();
   const end = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
   const start = new Date(now.getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
   const days = appleDays(store, start, end);
   const total = sumDays(days, start, end);
   const state = `<p class="note">Report request ${status.request ? esc(status.request) : "not made yet"}; reports found: ${
     Object.keys(status.reports).length ? Object.keys(status.reports).map((k) => REPORTS[k as ReportKind]).join(", ") : "none yet"
-  }; read now: ${status.instancesRead} new.${status.error ? ` Apple said: ${status.error}` : ""} Days are UTC; Apple reports a day or two late.</p>`;
+  }; read now: ${status.instancesRead} new.${status.error ? ` Apple said: ${status.error}` : ""}${appleLeft(status)} Days are UTC; Apple reports a day or two late.</p>`;
   if (!total) return `<section style="margin-top:20px"><h2>Downloads</h2><p class="muted">No day reported by Apple yet: the first reports come a day or two after the request, and Outer News's numbers start at its release.</p>${state}</section>`;
   const table = (title: string, rows: [string, number][]) =>
     `<section><h2>${esc(title)}</h2>${

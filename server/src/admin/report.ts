@@ -5,7 +5,7 @@
 // Google Analytics (the website and the app, one property), Search Console
 // (Google Search) and, once there is a key, App Store Connect (the store).
 import type { AdminEnv } from "./env";
-import { type AppleDay, appleDays, fromWebsite, sumDays, syncApple } from "./appstore";
+import { type AppleDay, appleDays, appleLeft, fromWebsite, sumDays, syncApple } from "./appstore";
 import { cloudflareDays, pushReceivedDays, sumCloudflare } from "./cloudflare";
 import { type Request as Report, type Rows, accessToken, batch, googlePost, realtime, single } from "./ga";
 import { esc } from "./page";
@@ -141,8 +141,8 @@ function list(title: string, rows: { label: string; values: number[] }[], column
     .join("")}</tbody></table></section>`;
 }
 
-/** The daily report's sections, as HTML. */
-export async function dailyReport(env: AdminEnv, fetcher: typeof fetch = fetch, now = new Date()): Promise<string> {
+/** The daily report's sections, as HTML; calls `notWhole` when a source failed or Apple's days are not all read. */
+export async function dailyReport(env: AdminEnv, fetcher: typeof fetch = fetch, now = new Date(), notWhole: () => void = () => {}): Promise<string> {
   const dates = windowDates(now);
   const [web, clicks, app, store] = [
     reports(dates, WEB, ["totalUsers", "newUsers", "sessions", "screenPageViews"]),
@@ -181,7 +181,11 @@ export async function dailyReport(env: AdminEnv, fetcher: typeof fetch = fetch, 
     ranked("landingPagePlusQueryString", "sessions", week, WEB, 10),
   ];
   const search = (body: object) => googlePost(env, SEARCH, body, fetcher).then((r) => ((r as { rows?: SearchRow[] }).rows ?? []) as SearchRow[]);
-  const failure = (error: unknown) => ({ days: null, error: String(error instanceof Error ? error.message : error) });
+  const nothing = () => {
+    notWhole();
+    return null;
+  };
+  const failure = (error: unknown) => ({ days: nothing(), error: String(error instanceof Error ? error.message : error) });
   // One sign-in first, then every source side by side: the page waits for the slowest, not for their sum.
   await accessToken(env, fetcher);
   const [ga, storeA, storeB, byDate, queries, pages, more, live, lastWeekQueries, [appA, appB], { status: apple, store: appleStore }, cf, pushes, calls] = await Promise.all([
@@ -189,13 +193,13 @@ export async function dailyReport(env: AdminEnv, fetcher: typeof fetch = fetch, 
     // The build is a custom dimension: Google refuses it until it has data, so apart.
     single(env, store[0], fetcher),
     single(env, store[1], fetcher),
-    search({ startDate: dates.month.before.start, endDate: dates.day.now.end, dimensions: ["date"], rowLimit: 100 }).catch(() => null),
-    search({ startDate: dates.week.now.start, endDate: dates.week.now.end, dimensions: ["query"], rowLimit: 250 }).catch(() => null),
-    search({ startDate: dates.week.now.start, endDate: dates.week.now.end, dimensions: ["page"], rowLimit: 10 }).catch(() => null),
-    batch(env, extras, fetcher).catch(() => null),
+    search({ startDate: dates.month.before.start, endDate: dates.day.now.end, dimensions: ["date"], rowLimit: 100 }).catch(nothing),
+    search({ startDate: dates.week.now.start, endDate: dates.week.now.end, dimensions: ["query"], rowLimit: 250 }).catch(nothing),
+    search({ startDate: dates.week.now.start, endDate: dates.week.now.end, dimensions: ["page"], rowLimit: 10 }).catch(nothing),
+    batch(env, extras, fetcher).catch(nothing),
     // Right now: people active in the last 30 minutes, by platform.
-    realtime(env, { dimensions: [{ name: "platform" }], metrics: [{ name: "activeUsers" }] }, fetcher).catch(() => null),
-    search({ startDate: dates.week.before.start, endDate: dates.week.before.end, dimensions: ["query"], rowLimit: 250 }).catch(() => null),
+    realtime(env, { dimensions: [{ name: "platform" }], metrics: [{ name: "activeUsers" }] }, fetcher).catch(nothing),
+    search({ startDate: dates.week.before.start, endDate: dates.week.before.end, dimensions: ["query"], rowLimit: 250 }).catch(nothing),
     batch(env, [app[0], app[1]], fetcher),
     // Apple's days (UTC), read from App Store Connect into ADMIN_KV.
     syncApple(env, fetcher, now),
@@ -203,8 +207,9 @@ export async function dailyReport(env: AdminEnv, fetcher: typeof fetch = fetch, 
     cloudflareDays(env, dates.month.before.start, dates.day.now.end, fetcher).then((days) => ({ days, error: null as string | null }), failure),
     // Notifications received on phones, the last 7 UTC days (#359): anonymous counts from the API.
     pushReceivedDays(env, dates.week.now.start, fetcher).then((days) => ({ days, error: null as string | null }), failure),
-    translatorCalls(env, now),
+    translatorCalls(env, now, notWhole),
   ]);
+  if (apple.error || apple.left) notWhole();
   const stored = appleDays(appleStore, dates.month.before.start, dates.day.now.end);
   const appleWindow = (w: WindowId, side: "now" | "before") => sumDays(stored, dates[w][side].start, dates[w][side].end);
   const applePair = (w: WindowId, pick: (d: AppleDay) => number): Pair => {
@@ -283,7 +288,7 @@ ${table("Funnel: Google and the website to the app", funnel, [
     { label: "Downloaded, % of App Store clicks", value: (m, s) => ratio(m[4][s], m[1][s]), digits: 1 },
     { label: "All first-time downloads (Apple)", value: 5 },
     { label: "New App Store users (first opens)", value: 2 },
-  ], `${haveApple ? `Apple's numbers count UTC days, a day or two late, and never say who.${apple.error ? ` Apple did not answer just now: ${apple.error}` : ""}` : `Apple's numbers: ${apple.error ?? "no day reported yet; Apple's first reports come a day or two after the request, and the app's numbers start at its release."}`}`)}
+  ], `${haveApple ? `Apple's numbers count UTC days, a day or two late, and never say who.${apple.error ? ` Apple did not answer just now: ${apple.error}` : ""}${appleLeft(apple)}` : `Apple's numbers: ${apple.error ?? "no day reported yet; Apple's first reports come a day or two after the request, and the app's numbers start at its release."}`}`)}
 ${table("Google Search", searchB, [
     { label: "Clicks to the site", value: 0 },
     { label: "Impressions in results", value: 1 },
@@ -322,7 +327,7 @@ ${list("Translation AI calls, last 7 days (UTC)", calls, ["Calls", "Stories", "R
  * (`translator_calls`, migration 0034, #46). "Left" is -1 when the provider did
  * not say. Empty when the table cannot be read.
  */
-export async function translatorCalls(env: Pick<AdminEnv, "DB">, now: Date): Promise<{ label: string; values: number[] }[]> {
+export async function translatorCalls(env: Pick<AdminEnv, "DB">, now: Date, notWhole: () => void = () => {}): Promise<{ label: string; values: number[] }[]> {
   const from = new Date(now.getTime() - 6 * DAY_MS).toISOString().slice(0, 10);
   const rows = await env.DB.prepare(
     "SELECT day, model, calls, stories, limited, remaining FROM translator_calls WHERE day >= ? ORDER BY day DESC, model",
@@ -330,7 +335,10 @@ export async function translatorCalls(env: Pick<AdminEnv, "DB">, now: Date): Pro
     .bind(from)
     .all<{ day: string; model: string; calls: number; stories: number; limited: number; remaining: number | null }>()
     .then((r) => r.results)
-    .catch(() => []);
+    .catch(() => {
+      notWhole();
+      return [];
+    });
   return rows.map((r) => ({
     label: `${r.day} ${r.model.replace(/^groq:(?:openai\/|qwen\/)?/, "")}`,
     values: [r.calls, r.stories, r.limited, r.remaining ?? -1],

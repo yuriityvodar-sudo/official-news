@@ -93,7 +93,7 @@ describe("reading App Store Connect", () => {
     }) as typeof fetch;
 
     const first = await syncApple(env, fetcher, new Date("2026-11-12T08:00:00Z"));
-    expect(first.status).toEqual({ request: "REQ1", reports: { downloads: "R-DL", engagement: "R-EN" }, instancesRead: 2, error: null });
+    expect(first.status).toEqual({ request: "REQ1", reports: { downloads: "R-DL", engagement: "R-EN" }, instancesRead: 2, left: 0, error: null });
     expect(calls.filter((c) => c.startsWith("POST"))).toEqual(["POST /analyticsReportRequests"]);
     const days = appleDays(first.store, "2026-11-09", "2026-11-11");
     expect(sumDays(days, "2026-11-10", "2026-11-10")).toMatchObject({ downloads: 10, pageViews: 32, impressions: 100 });
@@ -120,8 +120,42 @@ describe("reading App Store Connect", () => {
     // More unread than one view takes: the next view goes on at once, without the hour's wait.
     store.delete("asc-instances");
     const part = await syncApple(env, fetcher, new Date("2026-11-12T11:00:00Z"), 1);
-    expect([part.status.instancesRead, part.store.checked]).toEqual([1, null]);
+    expect([part.status.instancesRead, part.status.left, part.store.checked]).toEqual([1, 1, null]);
     expect((await syncApple(env, fetcher, new Date("2026-11-12T11:00:05Z"), 1)).status.instancesRead).toBe(1);
+  });
+
+  it("keeps the files it could read when one fails, and leaves an instance without files for the next check", async () => {
+    const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const pk = (await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer;
+    const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...new Uint8Array(pk)))}\n-----END PRIVATE KEY-----\n`;
+    const { kv, store } = memoryKv();
+    store.set("asc-request", "REQ1");
+    store.set("asc-reports", JSON.stringify({ downloads: "R-DL", engagement: "R-EN" }));
+    const env = { ASC_KEY_ID: "KEY1", ASC_ISSUER_ID: "ISSUER", ASC_PRIVATE_KEY: pem, ADMIN_KV: kv } as unknown as AdminEnv;
+    let broken = true;
+    let filesThere = false;
+    const gz = (text: string) => new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip")));
+    const fetcher = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("R-DL/instances")) return Response.json({ data: [{ id: "GOOD", attributes: { processingDate: "2026-11-11" } }, { id: "BAD", attributes: { processingDate: "2026-11-12" } }] });
+      if (url.includes("R-EN/instances")) return Response.json({ data: [{ id: "EMPTY", attributes: { processingDate: "2026-11-12" } }] });
+      if (url.includes("/EMPTY/segments")) return Response.json({ data: filesThere ? [{ id: "S", attributes: { url: "https://files.test/en.gz" } }] : [] });
+      if (url.includes("/segments")) return Response.json({ data: [{ id: "S", attributes: { url: `https://files.test/${url.includes("BAD") ? "bad" : "good"}.gz` } }] });
+      if (url.endsWith("bad.gz") && broken) return new Response("gone", { status: 404 });
+      return gz(url.endsWith("en.gz") ? ENGAGEMENT : DOWNLOADS);
+    }) as typeof fetch;
+    const first = await syncApple(env, fetcher, new Date("2026-11-12T08:00:00Z"));
+    expect(first.status).toMatchObject({ instancesRead: 1, left: 0, error: "App Store Connect: a report file answered HTTP 404" });
+    expect(Object.keys(JSON.parse(store.get("asc-instances")!).instances)).toEqual(["GOOD"]);
+    // Tried again at the next view, not an hour later.
+    broken = false;
+    const second = await syncApple(env, fetcher, new Date("2026-11-12T08:01:00Z"));
+    expect(Object.keys(second.store.instances).sort()).toEqual(["BAD", "GOOD"]);
+    expect(second.store.columns!.downloads).toContain("campaign");
+    // The instance without files: at the next hourly check.
+    filesThere = true;
+    expect((await syncApple(env, fetcher, new Date("2026-11-12T08:30:00Z"))).status.instancesRead).toBe(0);
+    expect((await syncApple(env, fetcher, new Date("2026-11-12T09:01:00Z"))).status.instancesRead).toBe(1);
   });
 
   it("takes a day from the newest instance of each report that has it, never their sum", () => {

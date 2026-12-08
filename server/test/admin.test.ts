@@ -120,12 +120,12 @@ describe("the website tab", () => {
 
 describe("the page's speed (8 Dec 2026: Daily took 12 seconds)", () => {
   /** The page for one view, with how often Google's reports were asked for. */
-  async function setup(kid: string, ga: () => Response | Promise<Response>) {
+  async function setup(kid: string, ga: () => Response | Promise<Response>, cloudflare?: () => Response) {
     const { publicKey, privateKey } = await keyPair();
     const jwk = (await crypto.subtle.exportKey("jwk", publicKey)) as JsonWebKey;
     const pk = (await crypto.subtle.exportKey("pkcs8", privateKey)) as ArrayBuffer;
     const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...new Uint8Array(pk)))}\n-----END PRIVATE KEY-----\n`;
-    const e: AdminEnv = { ...baseEnv(), ADMIN_KV: memoryKv(), GA_SERVICE_ACCOUNT: JSON.stringify({ client_email: `${kid}@x.iam.gserviceaccount.com`, private_key: pem, project_id: "x" }) };
+    const e: AdminEnv = { ...baseEnv(), ADMIN_KV: memoryKv(), CF_ANALYTICS_TOKEN: "cf-test", GA_SERVICE_ACCOUNT: JSON.stringify({ client_email: `${kid}@x.iam.gserviceaccount.com`, private_key: pem, project_id: "x" }) };
     const asked = { signIns: 0, reports: 0 };
     const others = fakeFetch(jwk, [], kid);
     const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -134,11 +134,17 @@ describe("the page's speed (8 Dec 2026: Daily took 12 seconds)", () => {
         asked.reports++;
         return ga();
       }
+      if (cloudflare && String(input).includes("api.cloudflare.com")) return cloudflare();
+      // Apple: 10 daily instances of one report, each with one file.
+      if (String(input).includes("/reports?")) return Response.json({ data: [] });
+      if (String(input).includes("/instances?")) return Response.json({ data: Array.from({ length: 10 }, (_, i) => ({ id: `I${i}`, attributes: { processingDate: `2026-11-${10 + i}` } })) });
+      if (String(input).endsWith("/segments")) return Response.json({ data: [{ id: "S", attributes: { url: "https://files.test/x.gz" } }] });
+      if (String(input) === "https://files.test/x.gz") return new Response(new Blob(["Date\tCounts\n"]).stream().pipeThrough(new CompressionStream("gzip")));
       return others(input, init);
     }) as typeof fetch;
     const open = async (query: string, email = "yurii@example.com") =>
       handleAdmin(new Request(`https://admin.test/${query}`, { headers: { "cf-access-jwt-assertion": await token(privateKey, claims(email), kid) } }), e, fetcher);
-    return { open, asked };
+    return { open, asked, e };
   }
   const answer = () => Response.json({ reports: Array.from({ length: 5 }, () => ({ rows: [] })) });
 
@@ -167,6 +173,34 @@ describe("the page's speed (8 Dec 2026: Daily took 12 seconds)", () => {
     const before = asked.reports;
     await (await open("?tab=app&days=7")).text();
     expect(asked.reports).toBeGreaterThan(before);
+  });
+
+  it("does not keep a tab whose source failed behind an HTTP 200", async () => {
+    let ok = false;
+    const { open, asked } = await setup("k-200", answer, () => Response.json(ok ? { data: { viewer: { accounts: [{ rumPageloadEventsAdaptiveGroups: [] }] } } } : { data: null, errors: [{ message: "rate limited" }] }));
+    const failing = await (await open("?tab=website&days=7")).text();
+    expect(failing).toContain("not available right now");
+    expect(failing).not.toContain("kept for 5 minutes");
+    ok = true;
+    const before = asked.reports;
+    expect(await (await open("?tab=website&days=7")).text()).toContain("kept for 5 minutes");
+    expect(asked.reports).toBeGreaterThan(before);
+  });
+
+  it("goes on reading Apple's files at each view, and says so, until all are read", async () => {
+    const { open, e } = await setup("k-apple", answer);
+    const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const pk = (await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer;
+    e.ASC_PRIVATE_KEY = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...new Uint8Array(pk)))}\n-----END PRIVATE KEY-----\n`;
+    await e.ADMIN_KV.put("asc-request", "REQ1");
+    await e.ADMIN_KV.put("asc-reports", JSON.stringify({ downloads: "R-DL" }));
+    const views: string[] = [];
+    for (let i = 0; i < 3; i++) views.push(await (await open("?tab=downloads")).text());
+    expect(views[0]).toContain("Not complete yet: 4 of Apple's daily files");
+    expect(views[1]).not.toContain("Not complete yet");
+    expect(views[1]).toContain("read now: 4 new");
+    // Complete, so kept: the third view is the second's.
+    expect(views[2]).toContain("read now: 4 new");
   });
 
   it("sends the tabs before the numbers are there, and stays behind the lock when they are kept", async () => {

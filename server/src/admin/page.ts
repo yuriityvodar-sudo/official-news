@@ -121,13 +121,14 @@ export function eventLabel(name: string): string {
 /** The whole page: the tabs, the period, then the tab's sections (already HTML). */
 export const page = (tab: Tab, days: number, email: string, sections: string) => `${pageStart(tab, days, email)}${sections}${PAGE_END}`;
 
-/** Shown until the numbers arrive: the style hides it as soon as anything follows it. */
+/** Shown until the numbers arrive; WAITED, sent with them, hides it. (`:last-child` does not work here: a browser does not match it while the page is still coming.) */
 export const WAITING = '<p class="wait" role="status">Getting the numbers…</p>\n';
+export const WAITED = "<style>.wait{display:none}</style>\n";
 
 /** When the numbers were read and how long that took, with a link to read them again now. */
-export function readNote(tab: Tab, days: number, at: number, ms: number): string {
+export function readNote(tab: Tab, days: number, at: number, ms: number, kept = true): string {
   const time = new Date(at).toLocaleTimeString("en-GB", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
-  return `<p class="note">Numbers from ${time}, Kyiv time (read in ${(ms / 1000).toFixed(1)} s), kept for 5 minutes. <a href="?tab=${tab}&amp;days=${days}&amp;fresh=1">Read them again now</a></p>`;
+  return `<p class="note">Numbers from ${time}, Kyiv time (read in ${(ms / 1000).toFixed(1)} s)${kept ? ", kept for 5 minutes" : ""}. <a href="?tab=${tab}&amp;days=${days}&amp;fresh=1">Read them again now</a></p>`;
 }
 
 export const PAGE_END = "\n</div></body></html>";
@@ -152,7 +153,7 @@ nav.periods a{padding:5px 11px;font-size:13px;font-weight:500}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px}section{background:var(--card);border-radius:14px;padding:14px 16px}
 h2{margin:0 0 8px;font:700 17px/1.3 Georgia,"Times New Roman",serif}table{width:100%;border-collapse:collapse;font-size:14px}th{color:var(--muted);font-weight:500;text-align:right;padding:4px 0 6px 8px}th:first-child{text-align:left}
 td{padding:6px 0;border-top:.5px solid var(--line);overflow-wrap:anywhere}td.n{text-align:right;padding-left:8px;font-variant-numeric:tabular-nums}.muted{color:var(--muted)}.note{margin:16px 0 0;color:var(--muted);font-size:13px}
-.wait{margin:24px 0;color:var(--muted)}.wait:not(:last-child){display:none}.note a{color:var(--accent)}
+.wait{margin:24px 0;color:var(--muted)}.note a{color:var(--accent)}
 .stack{display:grid;gap:12px;margin-top:12px}section.wide{overflow-x:auto}section.wide table{min-width:620px}
 .thread{margin-top:12px}.msg{margin:8px 0;padding:8px 12px;border-radius:12px;background:var(--bg)}.msg.team{margin-left:24px}.msg p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.msg small{color:var(--muted)}
 .thread form{display:inline-block;margin:8px 8px 0 0}.thread form.reply{display:block}.thread textarea{width:100%;font:15px/1.4 -apple-system,sans-serif;background:var(--bg);color:var(--text);border:.5px solid var(--line);border-radius:10px;padding:8px}
