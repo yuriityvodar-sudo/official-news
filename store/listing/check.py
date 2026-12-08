@@ -6,6 +6,8 @@ Run: python3 -I store/listing/check.py"""
 import glob, os, re, sys
 
 LIMITS = {"Name": 30, "Subtitle": 30, "Keywords": 100, "Promotional text": 170, "Description": 4000}
+# Split on spaces and punctuation: \w does not match the vowel signs of Indian scripts.
+WORD = r"[^\s:,،.\-–—!?&]+"
 bad = 0
 for path in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), "*.md"))):
     if os.path.basename(path) == "README.md":
@@ -26,8 +28,8 @@ for path in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file
     kw = fields.get("Keywords", "")
     if " ," in kw or ", " in kw:
         report.append("keywords: no spaces around commas"); bad += 1
-    shown = set(re.findall(r"\w+", (fields.get("Name", "") + " " + fields.get("Subtitle", "")).lower()))
-    repeats = sorted({w for k in kw.lower().split(",") for w in re.findall(r"\w+", k) if w in shown})
+    shown = set(re.findall(WORD, (fields.get("Name", "") + " " + fields.get("Subtitle", "")).lower()))
+    repeats = sorted({w for k in kw.lower().split(",") for w in re.findall(WORD, k) if w in shown})
     if repeats:
         report.append(f"keywords repeat name/subtitle words: {', '.join(repeats)}"); bad += 1
     print(os.path.basename(path).ljust(12), " · ".join(report))

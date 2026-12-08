@@ -28,7 +28,7 @@ Cada noticia te muestra su valor: qué ha pasado, por qué importa y qué cambia
 • Lo más importante para ti: primero los titulares de tu país, luego el mundo entero.
 • Qué significa para ti: cada resumen termina con el efecto en tu día a día.
 • Pregunta a la IA: ¿tienes una duda sobre una noticia? Recibe una respuesta clara para tu caso.
-• En tu idioma: español, inglés, alemán, ucraniano y ruso.
+• Noticias en español, inglés, ucraniano y ruso.
 • Avisos solo de lo que importa. Sin ruido.
 
 Leer es gratis. El agente de IA es una suscripción opcional con un límite de uso semanal; hay uso adicional disponible. El pago se carga a tu ID de Apple. La suscripción se renueva automáticamente salvo que se cancele al menos 24 horas antes del final del periodo. Gestiónala en los ajustes de tu cuenta del App Store.
