@@ -12,7 +12,11 @@ describe("missingNumbers", () => {
     ["Law 5575/2026", "Закон 5575/2026"],
     ["3.5% of GDP", "3,5 % ВВП"],
     ["$1,250,000", "1 250 000 доларів"],
-    ["$1,250,000", "1 250 000 доларів"],
+    // The spaces Ukrainian and Russian group thousands with: no-break, thin and narrow
+    // no-break, written as codes so no editor can turn them into plain spaces (they were, until 3 Dec 2026).
+    ["$1,250,000", "1\u00a0250\u00a0000 доларів"],
+    ["$1,250,000", "1\u2009250\u2009000 доларів"],
+    ["$1,250,000", "1\u202f250\u202f000 доларів"],
     ["$1,500 per family", "1 500 доларів на родину"],
     ["1.2 billion euros", "1,2 млрд євро"],
     ["$1,234.5 million", "1 234,5 млн доларів"],
@@ -65,6 +69,10 @@ describe("missingNumbers", () => {
     ["closes at 11:59pm on 5 November 2026", "завершается в 23.59 5 ноября 2026 года"],
     ["presented a bill on 14/10/2026", "представила законопроект 14 октября 2026 года"],
     ["$1,500 per family", "1 500 долларов на семью"],
+    // As gpt-oss writes Russian thousands, with narrow no-break spaces (answers of 3 Dec 2026).
+    ["171,973.00 pesos (MXN)", "171\u202f973 MXN"],
+    ["10,000 people and 700,000 refugees", "10\u202f000 человек и 700\u202f000 беженцев"],
+    ["from 12,500 to 30,000 taka", "от 12\u202f500 до 30\u202f000\u202fтг"],
   ])("finds every number of %j in the Russian %j", (english, translation) => {
     expect(missingNumbers(english, translation, RU)).toEqual([]);
   });
