@@ -11,8 +11,9 @@
 // 100,000 rows written a day that the fetcher needs. Analytics Engine has its
 // own free allowance (100,000 data points a day); past it, counts are lost and
 // nothing else. One data point per report: blob1 the language, blob2 the
-// platform; the day is the data point's timestamp. `npm run push:received`
-// reads the counts.
+// platform; the day is the data point's timestamp. The admin page's report
+// shows the counts (src/admin/cloudflare.ts). The switch is PUSH_RECEIVED_COUNT
+// in wrangler.jsonc: anything but "on" counts nothing, and phones still get 204.
 import type { Env } from "../env";
 import { LANGS } from "../translator/languages";
 
@@ -25,6 +26,6 @@ export function pushDelivered(body: unknown, env: Env): { status: number; body?:
   if (!b || typeof b.lang !== "string" || !PUSH_LANGS.includes(b.lang) || typeof b.platform !== "string" || !PLATFORMS.includes(b.platform)) {
     return { status: 400, body: { error: "Expected { lang, platform }" } };
   }
-  env.PUSH_RECEIVED?.writeDataPoint({ blobs: [b.lang, b.platform], indexes: [b.platform] });
+  if (env.PUSH_RECEIVED_COUNT === "on") env.PUSH_RECEIVED?.writeDataPoint({ blobs: [b.lang, b.platform], indexes: [b.platform] });
   return { status: 204 };
 }

@@ -27,7 +27,7 @@
   // counted in Workers Analytics Engine, not D1, so a flood of reports can never use
   // up D1's 100,000 rows written a day that the fetcher needs (Roman's review of #359).
   // Its own free allowance: 100,000 data points a day; past that, counts are lost,
-  // nothing else. Read with `npm run push:received` (docs/setup.md).
+  // nothing else. Read on the admin page's report. Its switch is PUSH_RECEIVED_COUNT below.
   "analytics_engine_datasets": [{ "binding": "PUSH_RECEIVED", "dataset": "push_received" }],
   // Workers AI writes the article summaries (item 7, docs/style-guide.md).
   "ai": { "binding": "AI" },
@@ -39,7 +39,8 @@
   "observability": { "enabled": true },
   // The translator's switch (#46): news summaries per AI call, "2" or "1" (one
   // at a time, as before 5 Dec 2026). storiesPerCall in src/translator.
-  "vars": { "TRANSLATION_STORIES_PER_CALL": "2" },
+  // PUSH_RECEIVED_COUNT: "on" counts the notifications received, "off" does not.
+  "vars": { "TRANSLATION_STORIES_PER_CALL": "2", "PUSH_RECEIVED_COUNT": "on" },
   // Workers Caching (#121): Cloudflare's cache in front of the Worker keeps what the API
   // marks with Cache-Control (LIST_CACHE and ARTICLE_CACHE in src/api/index.ts).
   "cache": { "enabled": true }

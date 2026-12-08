@@ -80,4 +80,6 @@ export interface Env {
    * D1's daily limits. Absent in a local run without it: nothing is counted.
    */
   PUSH_RECEIVED?: AnalyticsEngineDataset;
+  /** The switch of that count: "on" counts, anything else does not (wrangler.jsonc). */
+  PUSH_RECEIVED_COUNT?: string;
 }

@@ -6,4 +6,6 @@
 
 **Where the count lives (3 Dec 2026, Roman's review of #359).** Not in D1: the path is open to anyone and every notification on every phone is a report, while D1's free 100,000 rows written a day already carry about 40,000 (`wrangler d1 info`, 2–3 Dec) and the fetcher needs them. Workers Analytics Engine is made for event counts and has its own free allowance (100,000 data points a day, 10,000 reads; kept 3 months); past it, counts are lost and nothing else stops. No tighter per-address limit than the API's 300 a minute: a topic's notification reaches every phone at the same moment, and phones behind one mobile carrier address would be cut off.
 
-**Status.** Android and the server in this pull request; iPhone next. Apple's App Privacy and Google Play's Data safety: anonymous counts that are not linked to anyone are not "collected" data in their sense; to be checked when the forms are next updated.
+**Switch and measure.** `PUSH_RECEIVED_COUNT` in `server/wrangler.jsonc`: `on` counts, `off` (and a deploy) stops. The numbers are on the admin page's report, "Notifications received", per UTC day and platform.
+
+**Status.** Android and the server in this pull request, merged on 8 Dec 2026 on Yurii's word while approvals are paused (Roman's one requested change, out of D1, was made on 3 Dec); iPhone next. Apple's App Privacy and Google Play's Data safety: anonymous counts that are not linked to anyone are not "collected" data in their sense; to be checked when the forms are next updated.
