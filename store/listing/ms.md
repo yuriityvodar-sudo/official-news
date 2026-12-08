@@ -22,15 +22,15 @@ Apa yang berlaku, mengapa ia penting dan apa yang berubah untuk anda. Ringkasan 
 
 Berita hari ini dalam satu minit, dan apa maknanya kepada anda. Aplikasi ini dan beritanya tersedia dalam bahasa Inggeris, Sepanyol, Ukraine dan Rusia, tetapi belum ada dalam bahasa Melayu.
 
-Setiap berita menunjukkan manfaatnya kepada anda: apa yang berlaku, mengapa ia penting dan apa yang berubah dalam hidup anda, daripada wang dan kerja hinggalah rumah dan keluarga.
+Ketahui apa yang berlaku, mengapa ia penting dan apa yang boleh berubah dalam hidup anda, daripada wang dan kerja hinggalah rumah dan keluarga.
 
 • Ringkasan berita AI: pendek, jelas dan siap dibaca dalam satu minit.
-• Berita utama untuk anda: berita terbesar di dunia, dan di rantau anda.
-• Apa maknanya kepada anda: setiap ringkasan diakhiri dengan kesannya terhadap kehidupan harian anda.
+• Berita utama untuk anda: berita terbesar dari negara anda dan seluruh dunia, di satu tempat.
+• Apa maknanya kepada anda: siapa yang terkesan dengan undang-undang atau keputusan baharu, dan apa yang berubah.
 • Tanya AI: ada soalan tentang sesuatu berita? Dapatkan jawapan jelas yang sesuai dengan keadaan anda.
 • Pemberitahuan hanya untuk berita yang penting. Tiada gangguan.
 
-Baca berita secara percuma. Ejen AI ialah langganan pilihan dengan had penggunaan mingguan; penggunaan tambahan boleh dibeli. Bayaran dicaj kepada Akaun Apple anda. Langganan diperbaharui secara automatik melainkan dibatalkan sekurang-kurangnya 24 jam sebelum tempoh berakhir. Urus langganan dalam tetapan akaun App Store anda.
+Ringkasan berita boleh dibaca secara percuma. Ejen AI ialah langganan bulanan pilihan dengan had penggunaan mingguan; penggunaan tambahan boleh dibeli. Bayaran dicaj kepada Akaun Apple anda. Langganan diperbaharui secara automatik melainkan dibatalkan sekurang-kurangnya 24 jam sebelum tempoh berakhir. Urus langganan dalam tetapan akaun App Store anda.
 
 Terma Penggunaan: https://outernews.app/en/terms
 Dasar Privasi: https://outernews.app/en/privacy

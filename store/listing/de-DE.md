@@ -22,16 +22,16 @@ Was passiert ist, warum es wichtig ist und was es für dich ändert. Kurze KI-Zu
 
 Die Nachrichten des Tages in einer Minute, und was sie für dich bedeuten.
 
-Jede Meldung zeigt dir ihren Wert: was passiert ist, warum es wichtig ist und was es in deinem Leben ändert, von deinem Geld und deiner Arbeit bis zu deinem Zuhause und deiner Familie.
+Erfahre, was passiert ist, warum es wichtig ist und was es in deinem Leben ändern kann, von deinem Geld und deiner Arbeit bis zu deinem Zuhause und deiner Familie.
 
 • KI-Zusammenfassungen: kurz, klar und in einer Minute gelesen.
-• Top-Meldungen für dich: zuerst die Schlagzeilen deines Landes, dann die ganze Welt.
-• Was es für dich bedeutet: jede Zusammenfassung endet mit den Folgen für deinen Alltag.
+• Top-Meldungen für dich: die Schlagzeilen aus deinem Land und aus der ganzen Welt auf einen Blick.
+• Was es für dich bedeutet: wen ein neues Gesetz oder eine Entscheidung betrifft und was sich dadurch ändert.
 • KI fragen: Du hast eine Frage zu einer Meldung? Du bekommst eine klare Antwort für deine Lage.
 • Die App ist auf Deutsch; die Nachrichten gibt es auf Englisch, Spanisch, Ukrainisch und Russisch.
 • Mitteilungen nur für das, was wirklich zählt. Kein Lärm.
 
-Lesen ist kostenlos. Der KI-Agent ist ein optionales Abo mit wöchentlichem Nutzungslimit; zusätzliche Nutzung ist erhältlich. Die Zahlung erfolgt über deine Apple-ID. Das Abo verlängert sich automatisch, wenn es nicht mindestens 24 Stunden vor Ende des Zeitraums gekündigt wird. Verwalte es in den Einstellungen deines App Store-Accounts.
+Die Zusammenfassungen liest du kostenlos. Der KI-Agent ist ein optionales Monatsabo mit wöchentlichem Nutzungslimit; zusätzliche Nutzung ist erhältlich. Die Zahlung erfolgt über deine Apple-ID. Das Abo verlängert sich automatisch, wenn es nicht mindestens 24 Stunden vor Ende des Zeitraums gekündigt wird. Verwalte es in den Einstellungen deines App Store-Accounts.
 
 Nutzungsbedingungen: https://outernews.app/de/terms
 Datenschutz: https://outernews.app/de/privacy

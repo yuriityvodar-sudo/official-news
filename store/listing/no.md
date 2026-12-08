@@ -24,15 +24,15 @@ Dagens nyheter på ett minutt, og hva de betyr for deg.
 
 Appen og nyhetene i den er på engelsk, spansk, ukrainsk og russisk, men foreløpig ikke på norsk.
 
-Hver nyhet viser hvorfor den angår deg: hva som har skjedd, hvorfor det er viktig, og hva det endrer i livet ditt, fra penger og jobb til hjem og familie.
+Se hva som har skjedd, hvorfor det er viktig, og hva det kan endre i livet ditt, fra penger og jobb til hjem og familie.
 
 • KI-sammendrag: korte, klare og lest på ett minutt.
-• Det viktigste for deg: de største nyhetene fra hele verden og fra din del av den.
-• Hva det betyr for deg: hvert sammendrag slutter med hvordan det påvirker hverdagen din.
+• Det viktigste for deg: de største nyhetene fra hele verden og fra din del av den, samlet på ett sted.
+• Hva det betyr for deg: hvem en ny lov eller beslutning berører, og hva den endrer.
 • Spør KI: lurer du på noe om en nyhet? Få et klart svar som passer din situasjon.
 • Varsler bare om det som virkelig betyr noe. Ingen støy.
 
-Det er gratis å lese. KI-agenten er et valgfritt abonnement med en ukentlig bruksgrense; ekstra bruk kan kjøpes. Betalingen belastes Apple-kontoen din. Abonnementet fornyes automatisk med mindre det sies opp minst 24 timer før perioden er over. Administrer det i innstillingene for App Store-kontoen din.
+Det er gratis å lese sammendragene. KI-agenten er et valgfritt månedsabonnement med en ukentlig bruksgrense; ekstra bruk kan kjøpes. Betalingen belastes Apple-kontoen din. Abonnementet fornyes automatisk med mindre det sies opp minst 24 timer før perioden er over. Administrer det i innstillingene for App Store-kontoen din.
 
 Bruksvilkår: https://outernews.app/en/terms
 Personvernerklæring: https://outernews.app/en/privacy

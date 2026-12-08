@@ -22,15 +22,15 @@ Wat er is gebeurd, waarom het belangrijk is en wat het voor jou verandert. Korte
 
 Het nieuws van de dag in één minuut, en wat het voor jou betekent. De app en het nieuws zijn in het Engels, Spaans, Oekraïens en Russisch, maar nog niet in het Nederlands.
 
-Elk bericht laat zien wat jij eraan hebt: wat er is gebeurd, waarom het belangrijk is en wat het verandert in je leven, van je geld en je werk tot je huis en je gezin.
+Lees wat er is gebeurd, waarom het belangrijk is en wat het in je leven kan veranderen, van je geld en je werk tot je huis en je gezin.
 
 • AI-samenvattingen: kort, duidelijk en in één minuut gelezen.
-• Het belangrijkste voor jou: het grootste nieuws uit de wereld en uit jouw regio.
-• Wat het voor jou betekent: elke samenvatting eindigt met de gevolgen voor je dagelijks leven.
+• Het belangrijkste voor jou: het grootste nieuws uit jouw deel van de wereld en ver daarbuiten, bij elkaar.
+• Wat het voor jou betekent: voor wie een nieuwe wet of een besluit gevolgen heeft, en wat er verandert.
 • Vraag het aan AI: heb je een vraag over een bericht? Je krijgt een duidelijk antwoord dat past bij jouw situatie.
 • Meldingen alleen voor nieuws dat ertoe doet. Geen ruis.
 
-Lezen is gratis. De AI-agent is een optioneel abonnement met een wekelijkse gebruikslimiet; extra gebruik is los te koop. De betaling loopt via je Apple Account. Het abonnement wordt automatisch verlengd, tenzij je het minstens 24 uur voor het einde van de periode opzegt. Je beheert het in de instellingen van je App Store-account.
+De samenvattingen lees je gratis. De AI-agent is een optioneel maandabonnement met een wekelijkse gebruikslimiet; extra gebruik is los te koop. De betaling loopt via je Apple Account. Het abonnement wordt automatisch verlengd, tenzij je het minstens 24 uur voor het einde van de periode opzegt. Je beheert het in de instellingen van je App Store-account.
 
 Gebruiksvoorwaarden: https://outernews.app/en/terms
 Privacybeleid: https://outernews.app/en/privacy
