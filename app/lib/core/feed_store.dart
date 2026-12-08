@@ -75,7 +75,7 @@ class FeedStore {
       );
       // The first draft of #46 saved whatever came back, English too, under
       // 'feed.lastPage.uk' when the server had no translations yet.
-      return lang == FeedLanguage.en ? page : page.inLanguage(lang.code);
+      return lang.newsCode == 'en' ? page : page.inLanguage(lang.newsCode);
     } catch (_) {
       return null; // an older or broken copy: start fresh
     }

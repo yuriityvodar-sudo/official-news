@@ -441,11 +441,28 @@ void main() {
       ]);
     });
 
+    test(
+      'German gets the English pushes: its news is the English one',
+      () async {
+        final messaging = FakeMessaging(status: PushPermission.granted);
+        await started(
+          messaging,
+          language: FeedLanguage.de,
+          saved: {'push.topic': 'breaking_de'},
+        );
+        expect(messaging.calls, [
+          'unsubscribe breaking_de',
+          'subscribe breaking_en',
+        ]);
+        expect(prefs.getString('push.topic'), 'breaking_en');
+      },
+    );
+
     test('a failed change is tried again when the app comes back', () async {
       final messaging = FakeMessaging(status: PushPermission.granted);
       final push = await started(messaging, language: FeedLanguage.uk);
       messaging.failTopics = StateError('offline');
-      await push.setLanguage(FeedLanguage.de);
+      await push.setLanguage(FeedLanguage.es);
       expect(prefs.getString('push.topic'), 'breaking_uk');
 
       messaging
@@ -457,9 +474,9 @@ void main() {
       await pumpEventQueue();
       expect(messaging.calls, [
         'unsubscribe breaking_uk',
-        'subscribe breaking_de',
+        'subscribe breaking_es',
       ]);
-      expect(prefs.getString('push.topic'), 'breaking_de');
+      expect(prefs.getString('push.topic'), 'breaking_es');
     });
 
     group('a change Firebase queues while offline', () {
@@ -488,8 +505,8 @@ void main() {
         expect(messaging.topics, {'breaking_uk'});
 
         // The old topic goes, then the network drops before the new one.
-        messaging.dropBefore = 'subscribe breaking_de';
-        await unanswered(tester, () => push.setLanguage(FeedLanguage.de));
+        messaging.dropBefore = 'subscribe breaking_es';
+        await unanswered(tester, () => push.setLanguage(FeedLanguage.es));
         await unanswered(tester, () => push.setLanguage(FeedLanguage.ru));
 
         messaging.reconnect();
@@ -506,7 +523,7 @@ void main() {
         expect(messaging.topics, {'breaking_en'});
 
         messaging.online = false;
-        await unanswered(tester, () => push.setLanguage(FeedLanguage.de));
+        await unanswered(tester, () => push.setLanguage(FeedLanguage.es));
         await unanswered(tester, () => push.setLanguage(FeedLanguage.en));
 
         messaging.reconnect();
@@ -527,12 +544,12 @@ void main() {
           tester,
           () => push.start(messaging, prefs, language: FeedLanguage.uk),
         );
-        await unanswered(tester, () => push.setLanguage(FeedLanguage.de));
+        await unanswered(tester, () => push.setLanguage(FeedLanguage.ru));
 
         messaging.reconnect();
         await backInFront(tester);
-        expect(messaging.topics, {'breaking_de'});
-        expect(prefs.getString('push.topic'), 'breaking_de');
+        expect(messaging.topics, {'breaking_ru'});
+        expect(prefs.getString('push.topic'), 'breaking_ru');
       });
     });
 

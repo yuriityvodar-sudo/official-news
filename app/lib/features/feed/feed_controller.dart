@@ -364,7 +364,7 @@ class FeedController extends ChangeNotifier {
     final lang = language;
     _topicsAsked = lang;
     try {
-      final list = await api.fetchTopics(lang: lang.code);
+      final list = await api.fetchTopics(lang: lang.newsCode);
       // Another language asked meanwhile.
       if (_topicsAsked != lang) return;
       _topics = list;
@@ -399,7 +399,7 @@ class FeedController extends ChangeNotifier {
     }
     try {
       final page = await api.fetchArticles(
-        lang: lang.code,
+        lang: lang.newsCode,
         topic: topic,
         forCountry: forCountry,
       );
@@ -436,7 +436,7 @@ class FeedController extends ChangeNotifier {
     try {
       final page = await api.fetchArticles(
         cursor: cursor,
-        lang: language.code,
+        lang: language.newsCode,
         topic: _topic,
         forCountry: _forCountry,
       );
@@ -469,7 +469,7 @@ class FeedController extends ChangeNotifier {
       return;
     }
     final generation = _generation;
-    final lang = language.code;
+    final lang = language.newsCode;
     final topic = _topic;
     final forCountry = _forCountry;
     final highest = items

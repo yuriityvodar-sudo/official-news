@@ -10,6 +10,7 @@ import 'package:official_news/core/api_client.dart';
 import 'package:official_news/core/countries.dart';
 import 'package:official_news/core/decision_types.dart';
 import 'package:official_news/core/feed_language.dart';
+import 'package:official_news/core/feed_store.dart';
 import 'package:official_news/core/languages.dart';
 import 'package:official_news/core/news_widgets.dart';
 import 'package:official_news/core/topics.dart';
@@ -359,6 +360,38 @@ void main() {
       expect(prefs.getString('feed.lang'), isNull);
     });
 
+    // German has no news of its own on the server: it opened on an empty
+    // feed (8 Dec 2026, #338).
+    testWidgets('a German phone: German words, the English news', (
+      tester,
+    ) async {
+      final log = <Uri>[];
+      final feed = await _launch(
+        tester,
+        phone: const [Locale('de', 'DE')],
+        log: log,
+      );
+      expect(feed.language, FeedLanguage.de);
+      expect(find.text('Für Sie'), findsOneWidget);
+      expect(find.textContaining('Law on water signed'), findsOneWidget);
+      expect(find.text('Wirtschaft'), findsWidgets);
+      await feed.checkForNew();
+      expect(log, isNotEmpty);
+      for (final request in log) {
+        expect(
+          request.queryParameters.containsKey('lang'),
+          isFalse,
+          reason: '$request',
+        );
+      }
+      // Kept on the phone, so it opens offline too.
+      final prefs = await SharedPreferences.getInstance();
+      final saved = FeedStore(
+        prefs,
+      ).lastPage(FeedLanguage.de, feed.homeCountry);
+      expect(saved?.items, hasLength(2));
+    });
+
     test('a phone language the app does not have opens in English', () async {
       final log = <Uri>[];
       final feed = FeedController(
@@ -525,7 +558,7 @@ void main() {
         expect(find.text(title), findsNothing, reason: title);
       }
       await tester.tap(
-        find.textContaining(lang == FeedLanguage.en ? 'Law' : 'Закон'),
+        find.textContaining(lang.newsCode == 'en' ? 'Law' : 'Закон'),
       );
       await tester.pumpAndSettle();
       expect(find.text(l10n.discussWithAi), findsOneWidget);

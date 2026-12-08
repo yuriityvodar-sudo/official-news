@@ -174,7 +174,7 @@
   "contactSupport": "Kontakt & Support",
   "settingsFooter": "Unabhängige App ohne Verbindung zu einer Regierung. Die Zusammenfassungen und die mit ✦ markierten Überschriften schreibt eine KI auf Grundlage offizieller Quellen und der Überschriften von Medien; jeder Artikel verlinkt auf das Original.",
   "version": "Version {version}",
-  "languageFooter": "Nachrichten und App werden in dieser Sprache angezeigt.",
+  "languageFooter": "Die App wird in dieser Sprache angezeigt, die Nachrichten vorerst auf Englisch.",
 
   "publisher": "{name}, Tschechische Republik",
   "publisherDetails": "{name}, {address}, Tschechische Republik. Identifikationsnummer (IČO): {id}. Eingetragen im Handelsregister des Stadtgerichts Prag, Aktenzeichen {file}",
