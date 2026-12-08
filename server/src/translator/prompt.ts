@@ -61,12 +61,23 @@ export interface StopWords {
   other: ReadonlySet<string>;
 }
 
-export function systemPrompt(language: Language): string {
+/**
+ * The system prompt for `stories` news summaries in one call: one, or two at a
+ * time (STORIES_PER_CALL in ./index.ts). The two-at-a-time wording is the one
+ * tested on 28 real stories on 3 Dec 2026 (#46): Ukrainian, Russian and Spanish
+ * as good as one at a time, in half the calls.
+ */
+export function systemPrompt(language: Language, stories = 1): string {
   const name = language.name;
   const style = language.numbers;
   const numbers = !style.decimalComma ? "1,250,000; 3.5%" : style.thousandsDot ? "1.250.000; 3,5 %" : "1 250 000; 3,5 %";
-  return `You translate short news summaries of official government decisions from English into ${name} for a news app.
-Return one JSON object with the fields headline, shortSummary and summary, each the ${name} translation of the same English field.
+  const many = stories > 1;
+  const what = many ? `short news summaries, ${stories === 2 ? "two" : stories} at a time,` : "short news summaries";
+  const answer = many
+    ? `Return one JSON object {"items": [...]} with one item per news summary, in the same order. Each item has the fields headline, shortSummary and summary, each the ${name} translation of the same English field of that summary.`
+    : `Return one JSON object with the fields headline, shortSummary and summary, each the ${name} translation of the same English field.`;
+  return `You translate ${what} of official government decisions from English into ${name} for a news app.
+${answer}
 Rules:
 1. Translate only. Add nothing, drop nothing, no comments.
 2. Keep every number, date and amount, written the ${name} way (${numbers}). Copy law and bill numbers (5575/2026, No. 9,394) and names exactly; write names of people and places the way ${name} media usually write them.
@@ -76,10 +87,36 @@ Rules:
 Answer with the JSON object only.`;
 }
 
-export function userMessage(english: Texts): string {
+/** The user message: each news summary in its own <text> block, in order. */
+export function userMessage(...stories: Texts[]): string {
   // The summaries come from untrusted pages, so they may not close the fence early.
-  const data = JSON.stringify({ headline: english.headline, shortSummary: english.shortSummary, summary: english.summary });
-  return `<text>\n${data.replace(/<\/?text\b[^>]*>/gi, " ")}\n</text>`;
+  return stories
+    .map((english) => {
+      const data = JSON.stringify({ headline: english.headline, shortSummary: english.shortSummary, summary: english.summary });
+      return `<text>\n${data.replace(/<\/?text\b[^>]*>/gi, " ")}\n</text>`;
+    })
+    .join("\n");
+}
+
+/**
+ * The answers to each story of a call of several: the `items` of the answer,
+ * one per story, each then checked on its own by toTranslation. Problems
+ * instead when the answer is not such a list: then no story of the call has a
+ * usable answer.
+ */
+export function answerItems(answer: unknown, stories: number): { items: unknown[] } | { problems: string[] } {
+  let value = answer;
+  if (typeof answer === "string") {
+    try {
+      value = parseJson(answer);
+    } catch {
+      return { problems: ["the answer is not valid JSON"] };
+    }
+  }
+  const items = value && typeof value === "object" ? (value as { items?: unknown }).items : undefined;
+  if (!Array.isArray(items)) return { problems: ["the answer has no list of items"] };
+  if (items.length !== stories) return { problems: [`the answer has ${items.length} items for ${stories} news summaries`] };
+  return { items };
 }
 
 /** A translation may be at most this many times as long as the English, plus a little room for short headlines. */

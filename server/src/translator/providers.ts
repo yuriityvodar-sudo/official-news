@@ -4,7 +4,34 @@
 import type { Env } from "../env";
 
 /** The provider could not answer: rate limit or quota, an outage, a network error. Not the article's fault. */
-export class ProviderDown extends Error {}
+export class ProviderDown extends Error {
+  constructor(
+    message: string,
+    /** What the provider said about its limits with the refusal, when it said anything (Groq). */
+    readonly limits: Limits = {},
+  ) {
+    super(message);
+  }
+}
+
+/**
+ * What a provider says about its limits with an answer. Groq sends
+ * `x-ratelimit-remaining-requests`: its requests left, refilled one at a time
+ * through the day (on the free plan 1,000 a day until 14 Dec 2026, then 100),
+ * and answers HTTP 429 when none is left.
+ */
+export interface Limits {
+  /** The provider's requests left after this one. */
+  remaining?: number;
+  /** It refused with a rate limit (HTTP 429). */
+  limited?: boolean;
+}
+
+/** One answer: its text (or the object when the provider already parsed the JSON), and the provider's limits. */
+export interface Answer {
+  content: unknown;
+  limits: Limits;
+}
 
 /** The provider answered, but not with something we can store. Counts as a failed attempt. */
 export class UnusableAnswer extends Error {}
@@ -14,8 +41,8 @@ export type Messages = { role: "system" | "user"; content: string }[];
 export interface Provider {
   /** As written in TRANSLATORS; stored in `article_translations.model`. */
   name: string;
-  /** One call; returns the answer's text, or the object when the provider already parsed the JSON. */
-  translate(messages: Messages): Promise<unknown>;
+  /** One call, answered with at most `maxTokens` tokens (MAX_TOKENS for each story it translates). */
+  translate(messages: Messages, maxTokens?: number): Promise<Answer>;
 }
 
 /**
@@ -25,7 +52,7 @@ export interface Provider {
  * 1,000 output tokens a minute, so a lower limit leaves room for the next
  * request sooner (#46).
  */
-const MAX_TOKENS = 700;
+export const MAX_TOKENS = 700;
 const TEMPERATURE = 0.2;
 /** A request that takes longer is treated as an outage, so a run never hangs on one provider. */
 const TIMEOUT_MS = 30_000;
@@ -71,7 +98,7 @@ function reasoningEffort(model: string): string | undefined {
 function groq(model: string, key: string, fetch: typeof globalThis.fetch): Provider {
   return {
     name: `groq:${model}`,
-    async translate(messages) {
+    async translate(messages, maxTokens = MAX_TOKENS) {
       const effort = reasoningEffort(model);
       let response: Response;
       try {
@@ -83,7 +110,7 @@ function groq(model: string, key: string, fetch: typeof globalThis.fetch): Provi
             messages,
             response_format: { type: "json_object" },
             temperature: TEMPERATURE,
-            max_tokens: MAX_TOKENS,
+            max_tokens: maxTokens,
             ...(effort ? { reasoning_effort: effort } : {}),
           }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -91,16 +118,21 @@ function groq(model: string, key: string, fetch: typeof globalThis.fetch): Provi
       } catch (error) {
         throw new ProviderDown(`request failed: ${errorText(error)}`);
       }
+      const left = Number.parseInt(response.headers.get("x-ratelimit-remaining-requests") ?? "", 10);
+      const limits: Limits = {
+        ...(Number.isFinite(left) ? { remaining: left } : {}),
+        ...(response.status === 429 ? { limited: true } : {}),
+      };
       const body = (await response.json().catch(() => null)) as ChatAnswer | null;
       if (!response.ok) {
         const code = body?.error?.code;
         // Groq checks JSON mode itself and answers 400 when the model's text is not JSON.
         if (response.status === 400 && code === "json_validate_failed") throw new UnusableAnswer("the answer is not valid JSON");
         // 429 (rate limit or the day's free requests used up), 5xx, and also a bad key or model: none is the article's fault.
-        throw new ProviderDown(`HTTP ${response.status}${code ? ` ${code}` : ""}`);
+        throw new ProviderDown(`HTTP ${response.status}${code ? ` ${code}` : ""}`, limits);
       }
-      if (!body) throw new ProviderDown("the response is not JSON");
-      return content(body);
+      if (!body) throw new ProviderDown("the response is not JSON", limits);
+      return { content: content(body), limits };
     },
   };
 }
@@ -122,7 +154,7 @@ const ZAI_CONTENT_FILTER = new Set(["1301"]);
 function zai(model: string, key: string, fetch: typeof globalThis.fetch): Provider {
   return {
     name: `zai:${model}`,
-    async translate(messages) {
+    async translate(messages, maxTokens = MAX_TOKENS) {
       let response: Response;
       try {
         response = await fetch(ZAI_URL, {
@@ -134,7 +166,7 @@ function zai(model: string, key: string, fetch: typeof globalThis.fetch): Provid
             thinking: { type: "disabled" },
             response_format: { type: "json_object" },
             temperature: TEMPERATURE,
-            max_tokens: MAX_TOKENS,
+            max_tokens: maxTokens,
           }),
           signal: AbortSignal.timeout(ZAI_TIMEOUT_MS),
         });
@@ -145,10 +177,10 @@ function zai(model: string, key: string, fetch: typeof globalThis.fetch): Provid
       const code = body?.error?.code === undefined ? undefined : String(body.error.code);
       if (code && ZAI_CONTENT_FILTER.has(code)) throw new UnusableAnswer("content filter");
       if (!response.ok || (code && !body?.choices?.length)) {
-        throw new ProviderDown(`HTTP ${response.status}${code ? ` ${code}` : ""}`);
+        throw new ProviderDown(`HTTP ${response.status}${code ? ` ${code}` : ""}`, response.status === 429 ? { limited: true } : {});
       }
       if (!body) throw new ProviderDown("the response is not JSON");
-      return content(body);
+      return { content: content(body), limits: {} };
     },
   };
 }
@@ -156,21 +188,21 @@ function zai(model: string, key: string, fetch: typeof globalThis.fetch): Provid
 function workersAi(model: string, env: Env): Provider {
   return {
     name: `workers-ai:${model}`,
-    async translate(messages) {
+    async translate(messages, maxTokens = MAX_TOKENS) {
       let output: Record<string, unknown>;
       try {
         output = await env.AI.run(model, {
           messages,
           response_format: { type: "json_object" },
           chat_template_kwargs: { enable_thinking: false },
-          max_tokens: MAX_TOKENS,
+          max_tokens: maxTokens,
           temperature: TEMPERATURE,
         });
       } catch (error) {
         // An outage, capacity, or the day's free Neurons used up.
         throw new ProviderDown(errorText(error));
       }
-      return content(output as ChatAnswer);
+      return { content: content(output as ChatAnswer), limits: {} };
     },
   };
 }

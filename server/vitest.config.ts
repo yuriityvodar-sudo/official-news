@@ -10,7 +10,10 @@ import { csvPath, parseCsv } from "./scripts/sources.mjs";
 export default defineConfig(async () => {
   const migrations = await readD1Migrations(path.join(import.meta.dirname, "migrations"));
   // The cron triggers as deployed, so a test can check that src/index.ts knows each one.
-  const crons = unstable_readConfig({ config: path.join(import.meta.dirname, "wrangler.jsonc") }).triggers.crons ?? [];
+  const config = unstable_readConfig({ config: path.join(import.meta.dirname, "wrangler.jsonc") });
+  const crons = config.triggers.crons ?? [];
+  // The translator's switch as deployed; the tests run one story a call unless they set 2 (test/translator.test.ts).
+  const storiesPerCall = String(config.vars.TRANSLATION_STORIES_PER_CALL ?? "");
   // The countries of docs/sources.csv, so a test can check that the API has a name for each one.
   const sourceCountries = [...new Set(parseCsv(readFileSync(csvPath, "utf8")).slice(1).map((row: string[]) => row[1]))];
   return {
@@ -19,7 +22,15 @@ export default defineConfig(async () => {
         wrangler: { configPath: "./wrangler.jsonc" },
         // Workers AI only runs remotely; tests pass their own summarize function instead.
         remoteBindings: false,
-        miniflare: { bindings: { TEST_MIGRATIONS: migrations, TEST_CRONS: crons, TEST_SOURCE_COUNTRIES: sourceCountries } },
+        miniflare: {
+          bindings: {
+            TEST_MIGRATIONS: migrations,
+            TEST_CRONS: crons,
+            TEST_SOURCE_COUNTRIES: sourceCountries,
+            TEST_STORIES_PER_CALL: storiesPerCall,
+            TRANSLATION_STORIES_PER_CALL: "1",
+          },
+        },
       }),
     ],
     test: {
