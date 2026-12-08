@@ -6,7 +6,7 @@
 // (Google Search) and, once there is a key, App Store Connect (the store).
 import type { AdminEnv } from "./env";
 import { type AppleDay, appleDays, fromWebsite, sumDays, syncApple } from "./appstore";
-import { cloudflareDays, sumCloudflare } from "./cloudflare";
+import { cloudflareDays, pushReceivedDays, sumCloudflare } from "./cloudflare";
 import { type Request as Report, type Rows, batch, googlePost, realtime, single } from "./ga";
 import { esc } from "./page";
 
@@ -216,6 +216,12 @@ export async function dailyReport(env: AdminEnv, fetcher: typeof fetch = fetch, 
     const before = sumCloudflare(cf.days, dates[w].before.start, dates[w].before.end);
     return i === 0 ? { now: now.visits, before: before.visits } : { now: now.pageViews, before: before.pageViews };
   };
+  // Notifications received on phones, the last 7 UTC days (#359): anonymous counts from the API.
+  const pushes = await pushReceivedDays(env, dates.week.now.start, fetcher).then(
+    (days) => ({ days, error: null as string | null }),
+    (error: unknown) => ({ days: null, error: String(error instanceof Error ? error.message : error) }),
+  );
+  const pushRows = [...(pushes.days ?? new Map())].reverse().map(([day, n]) => ({ label: day, values: [n.android + n.ios, n.android, n.ios] }));
   const clickB = block(ga[2], ga[3], 2);
   // The website's four numbers and its App Store clicks (times) as a fifth.
   const webOnly = block(ga[0], ga[1], 4);
@@ -307,6 +313,7 @@ ${list("New Google searches this week", gained.map((r) => ({ label: r.keys![0], 
 ${list("Google searches lost since last week", lost.map((r) => ({ label: r.keys![0], values: [r.clicks, r.impressions] })), ["Clicks", "Impressions"])}
 ${list("Landing pages, last 7 days", (more?.[4].rows ?? []).map((r) => ({ label: r.key[0], values: r.values })), ["Sessions"])}
 ${list("Devices, last 7 days", (more?.[3].rows ?? []).map((r) => ({ label: r.key[0], values: r.values })), ["Visitors"])}
+${pushes.error ? `<section><h2>Notifications received</h2><p class="muted">${esc(pushes.error)}</p></section>` : list("Notifications received (phones, UTC days)", pushRows, ["All", "Android", "iPhone"])}
 ${list("Visitors by hour yesterday (Analytics' time zone)", hours.map((r) => ({ label: `${r.key[0]}:00`, values: r.values })), ["Visitors"])}
 ${list("Translation AI calls, last 7 days (UTC)", calls, ["Calls", "Stories", "Refused", "Left"])}
 </div>

@@ -159,6 +159,7 @@ List<InfoSection> privacySections(AppLocalizations l10n) => [
   InfoSection([l10n.privacyAnalytics], heading: l10n.privacyAnalyticsHeading),
   InfoSection([
     l10n.privacyNotifications,
+    l10n.privacyNotificationsCount,
   ], heading: l10n.privacyNotificationsHeading),
   InfoSection([l10n.privacyAi], heading: l10n.privacyAiHeading),
   InfoSection([
