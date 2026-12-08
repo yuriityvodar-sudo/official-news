@@ -9,3 +9,5 @@
 **Switch and measure.** `PUSH_RECEIVED_COUNT` in `server/wrangler.jsonc`: `on` counts, `off` (and a deploy) stops. The numbers are on the admin page's report, "Notifications received", per UTC day and platform.
 
 **Status.** Android and the server in this pull request, merged on 8 Dec 2026 on Yurii's word while approvals are paused (Roman's one requested change, out of D1, was made on 3 Dec); iPhone next. Apple's App Privacy and Google Play's Data safety: anonymous counts that are not linked to anyone are not "collected" data in their sense; to be checked when the forms are next updated.
+
+**Checked (8 Dec 2026).** A release build of `main` in the Android emulator, notifications sent to that emulator only: the app open, and the app closed, each reported within a second and got `204` from the live API. These tests are 4 of the Android count of 8 Dec. Readers' phones report from the first Android build after 1.0.1 (3); not tried on a real phone.
