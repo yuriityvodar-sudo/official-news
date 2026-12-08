@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/api_client.dart';
 import '../../core/news_widgets.dart';
+import '../../core/subscription.dart';
 import '../../core/theme.dart';
 import '../../core/wide.dart';
 import '../../l10n/app_localizations.dart';
@@ -147,6 +148,9 @@ List<InfoSection> aboutSections(AppLocalizations l10n) => [
   ], heading: l10n.aboutIndependentHeading),
 ];
 
+/// The paragraphs about Google Play show on Android only: Apple does not
+/// allow another store's name in an iPhone app (guideline 2.3.10). The
+/// website's pages keep them all (`server/src/site/pages/info.ts`).
 List<InfoSection> privacySections(AppLocalizations l10n) => [
   InfoSection([l10n.privacyIntro]),
   InfoSection([l10n.privacyPhone], heading: l10n.privacyPhoneHeading),
@@ -164,13 +168,13 @@ List<InfoSection> privacySections(AppLocalizations l10n) => [
   InfoSection([l10n.privacyAi], heading: l10n.privacyAiHeading),
   InfoSection([
     l10n.privacyChat,
-    l10n.privacyChatGooglePlay,
+    if (ChatSubscription.googlePlay) l10n.privacyChatGooglePlay,
   ], heading: l10n.privacyChatHeading),
   InfoSection([l10n.privacySupport], heading: l10n.privacySupportHeading),
   InfoSection([
     l10n.privacyRights(l10n.contactSupport),
     l10n.privacyController(publisherDetails(l10n)),
-    l10n.privacyGooglePlay,
+    if (ChatSubscription.googlePlay) l10n.privacyGooglePlay,
   ], heading: l10n.privacyRightsHeading),
   InfoSection([l10n.privacyChanges], heading: l10n.privacyChangesHeading),
 ];
@@ -181,7 +185,7 @@ List<InfoSection> termsSections(AppLocalizations l10n) => [
   InfoSection([l10n.termsNoGuarantee], heading: l10n.termsNoGuaranteeHeading),
   InfoSection([
     l10n.termsSubscription,
-    l10n.termsSubscriptionGooglePlay,
+    if (ChatSubscription.googlePlay) l10n.termsSubscriptionGooglePlay,
   ], heading: l10n.termsSubscriptionHeading),
   InfoSection([
     l10n.termsPublisher(publisherDetails(l10n)),

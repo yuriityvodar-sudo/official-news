@@ -513,6 +513,28 @@ void main() {
     );
   });
 
+  test('the iPhone pages never name Google Play or Android purchases '
+      '(App Review 2.3.10); the Android pages do', () {
+    addTearDown(() => ChatSubscription.debugGooglePlay = null);
+    for (final lang in FeedLanguage.values) {
+      final l10n = l10nFor(lang);
+      String pages() => [
+        for (final s in [...privacySections(l10n), ...termsSections(l10n)])
+          ...s.paragraphs,
+      ].join('\n');
+      ChatSubscription.debugGooglePlay = false;
+      expect(pages(), isNot(contains('Google Play')), reason: lang.code);
+      ChatSubscription.debugGooglePlay = true;
+      for (final text in [
+        l10n.privacyChatGooglePlay,
+        l10n.privacyGooglePlay,
+        l10n.termsSubscriptionGooglePlay,
+      ]) {
+        expect(pages(), contains(text), reason: lang.code);
+      }
+    }
+  });
+
   testWidgets('the policy date and the data controller in German', (
     tester,
   ) async {

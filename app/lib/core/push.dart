@@ -256,8 +256,10 @@ class Push with WidgetsBindingObserver {
   final _confirmed = <String, String>{};
   Future<void> _syncing = Future.value();
 
-  /// The topic of a feed language: `breaking_uk`.
-  static String topicFor(FeedLanguage language) => 'breaking_${language.code}';
+  /// The topic of a feed language: `breaking_uk`; the language its news comes
+  /// in, so German gets the English ones ([FeedLanguage.newsCode]).
+  static String topicFor(FeedLanguage language) =>
+      'breaking_${language.newsCode}';
 
   /// What the phone allows; [PushPermission.unavailable] while push is off.
   ValueListenable<PushPermission> get permission => _permission;
@@ -438,7 +440,7 @@ class Push with WidgetsBindingObserver {
       try {
         article = await (_api ??= ApiClient()).fetchArticle(
           id,
-          lang: lang.code,
+          lang: lang.newsCode,
         );
       } catch (error) {
         debugPrint('push: article $id not loaded: $error');
