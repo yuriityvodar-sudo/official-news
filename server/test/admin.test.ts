@@ -118,6 +118,75 @@ describe("the website tab", () => {
   });
 });
 
+describe("the page's speed (8 Dec 2026: Daily took 12 seconds)", () => {
+  /** The page for one view, with how often Google's reports were asked for. */
+  async function setup(kid: string, ga: () => Response | Promise<Response>) {
+    const { publicKey, privateKey } = await keyPair();
+    const jwk = (await crypto.subtle.exportKey("jwk", publicKey)) as JsonWebKey;
+    const pk = (await crypto.subtle.exportKey("pkcs8", privateKey)) as ArrayBuffer;
+    const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...new Uint8Array(pk)))}\n-----END PRIVATE KEY-----\n`;
+    const e: AdminEnv = { ...baseEnv(), ADMIN_KV: memoryKv(), GA_SERVICE_ACCOUNT: JSON.stringify({ client_email: `${kid}@x.iam.gserviceaccount.com`, private_key: pem, project_id: "x" }) };
+    const asked = { signIns: 0, reports: 0 };
+    const others = fakeFetch(jwk, [], kid);
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "https://oauth2.googleapis.com/token") asked.signIns++;
+      if (String(input).includes(":batchRunReports")) {
+        asked.reports++;
+        return ga();
+      }
+      return others(input, init);
+    }) as typeof fetch;
+    const open = async (query: string, email = "yurii@example.com") =>
+      handleAdmin(new Request(`https://admin.test/${query}`, { headers: { "cf-access-jwt-assertion": await token(privateKey, claims(email), kid) } }), e, fetcher);
+    return { open, asked };
+  }
+  const answer = () => Response.json({ reports: Array.from({ length: 5 }, () => ({ rows: [] })) });
+
+  it("signs in to Google once a view, and keeps a tab's numbers for 5 minutes, each period apart, unless asked again", async () => {
+    const { open, asked } = await setup("k-speed", answer);
+    const first = await (await open("?tab=app&days=7")).text();
+    expect(asked).toEqual({ signIns: 1, reports: 5 });
+    const again = await (await open("?tab=app&days=7", "roman@example.com")).text();
+    expect(asked.reports).toBe(5);
+    expect(again).toContain("roman@example.com");
+    expect(again).not.toContain("yurii@example.com");
+    // The same sections, with nothing to wait for.
+    expect(first).toContain('<p class="wait"');
+    expect(again).not.toContain('<p class="wait"');
+    expect(again.slice(again.indexOf('<div class="cards">'))).toBe(first.slice(first.indexOf('<div class="cards">')));
+    expect(again).toContain('href="?tab=app&amp;days=7&amp;fresh=1"');
+    await (await open("?tab=app&days=28")).text();
+    expect(asked.reports).toBe(10);
+    await (await open("?tab=app&days=7&fresh=1")).text();
+    expect(asked.reports).toBe(15);
+  });
+
+  it("does not keep numbers read while a source was failing", async () => {
+    const { open, asked } = await setup("k-fail", () => Response.json({ error: { message: "quota" } }, { status: 429 }));
+    expect(await (await open("?tab=app&days=7")).text()).toContain("Google Analytics did not answer");
+    const before = asked.reports;
+    await (await open("?tab=app&days=7")).text();
+    expect(asked.reports).toBeGreaterThan(before);
+  });
+
+  it("sends the tabs before the numbers are there, and stays behind the lock when they are kept", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const { open } = await setup("k-stream", async () => (await held, answer()));
+    const reader = (await open("?tab=app&days=7")).body!.pipeThrough(new TextDecoderStream()).getReader();
+    const top = (await reader.read()).value!;
+    expect(top).toContain("Getting the numbers");
+    expect(top).toContain(">Downloads</a>");
+    expect(top).not.toContain('<div class="cards">');
+    release();
+    let rest = "";
+    for (let r = await reader.read(); !r.done; r = await reader.read()) rest += r.value;
+    expect(rest).toContain('<div class="cards">');
+    expect(rest).toContain("</html>");
+    expect((await open("?tab=app&days=7", "stranger@example.com")).status).toBe(403);
+  });
+});
+
 describe("the website tab, day by day", () => {
   // Yurii, 5 Nov: "new versus returning, for each day".
   it("lists every day of the period, today first, with new and returning visitors, sessions and Cloudflare's visits", () => {

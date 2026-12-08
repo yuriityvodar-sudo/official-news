@@ -7,7 +7,7 @@
 import type { AdminEnv } from "./env";
 import { type AppleDay, appleDays, fromWebsite, sumDays, syncApple } from "./appstore";
 import { cloudflareDays, pushReceivedDays, sumCloudflare } from "./cloudflare";
-import { type Request as Report, type Rows, batch, googlePost, realtime, single } from "./ga";
+import { type Request as Report, type Rows, accessToken, batch, googlePost, realtime, single } from "./ga";
 import { esc } from "./page";
 
 /** The three windows, each ending yesterday: its length in days. */
@@ -181,7 +181,10 @@ export async function dailyReport(env: AdminEnv, fetcher: typeof fetch = fetch, 
     ranked("landingPagePlusQueryString", "sessions", week, WEB, 10),
   ];
   const search = (body: object) => googlePost(env, SEARCH, body, fetcher).then((r) => ((r as { rows?: SearchRow[] }).rows ?? []) as SearchRow[]);
-  const [ga, storeA, storeB, byDate, queries, pages, more, live, lastWeekQueries] = await Promise.all([
+  const failure = (error: unknown) => ({ days: null, error: String(error instanceof Error ? error.message : error) });
+  // One sign-in first, then every source side by side: the page waits for the slowest, not for their sum.
+  await accessToken(env, fetcher);
+  const [ga, storeA, storeB, byDate, queries, pages, more, live, lastWeekQueries, [appA, appB], { status: apple, store: appleStore }, cf, pushes, calls] = await Promise.all([
     batch(env, [web[0], web[1], clicks[0], clicks[1], sources], fetcher),
     // The build is a custom dimension: Google refuses it until it has data, so apart.
     single(env, store[0], fetcher),
@@ -193,11 +196,16 @@ export async function dailyReport(env: AdminEnv, fetcher: typeof fetch = fetch, 
     // Right now: people active in the last 30 minutes, by platform.
     realtime(env, { dimensions: [{ name: "platform" }], metrics: [{ name: "activeUsers" }] }, fetcher).catch(() => null),
     search({ startDate: dates.week.before.start, endDate: dates.week.before.end, dimensions: ["query"], rowLimit: 250 }).catch(() => null),
+    batch(env, [app[0], app[1]], fetcher),
+    // Apple's days (UTC), read from App Store Connect into ADMIN_KV.
+    syncApple(env, fetcher, now),
+    // Every visitor, cookies or not: Cloudflare Web Analytics (UTC days).
+    cloudflareDays(env, dates.month.before.start, dates.day.now.end, fetcher).then((days) => ({ days, error: null as string | null }), failure),
+    // Notifications received on phones, the last 7 UTC days (#359): anonymous counts from the API.
+    pushReceivedDays(env, dates.week.now.start, fetcher).then((days) => ({ days, error: null as string | null }), failure),
+    translatorCalls(env, now),
   ]);
-  const [appA, appB] = await batch(env, [app[0], app[1]], fetcher);
-  // Apple's days (UTC), read from App Store Connect into ADMIN_KV first.
-  const apple = await syncApple(env, fetcher, now);
-  const stored = await appleDays(env, dates.month.before.start, dates.day.now.end);
+  const stored = appleDays(appleStore, dates.month.before.start, dates.day.now.end);
   const appleWindow = (w: WindowId, side: "now" | "before") => sumDays(stored, dates[w][side].start, dates[w][side].end);
   const applePair = (w: WindowId, pick: (d: AppleDay) => number): Pair => {
     const a = appleWindow(w, "now");
@@ -205,22 +213,12 @@ export async function dailyReport(env: AdminEnv, fetcher: typeof fetch = fetch, 
     return { now: a ? pick(a) : 0, before: b ? pick(b) : 0 };
   };
   const haveApple = stored.size > 0;
-  // Every visitor, cookies or not: Cloudflare Web Analytics (UTC days).
-  const cf = await cloudflareDays(env, dates.month.before.start, dates.day.now.end, fetcher).then(
-    (days) => ({ days, error: null as string | null }),
-    (error: unknown) => ({ days: null, error: String(error instanceof Error ? error.message : error) }),
-  );
   const cfPair = (w: WindowId, i: 0 | 1): Pair => {
     if (!cf.days) return { now: 0, before: 0 };
     const now = sumCloudflare(cf.days, dates[w].now.start, dates[w].now.end);
     const before = sumCloudflare(cf.days, dates[w].before.start, dates[w].before.end);
     return i === 0 ? { now: now.visits, before: before.visits } : { now: now.pageViews, before: before.pageViews };
   };
-  // Notifications received on phones, the last 7 UTC days (#359): anonymous counts from the API.
-  const pushes = await pushReceivedDays(env, dates.week.now.start, fetcher).then(
-    (days) => ({ days, error: null as string | null }),
-    (error: unknown) => ({ days: null, error: String(error instanceof Error ? error.message : error) }),
-  );
   const pushRows = [...(pushes.days ?? new Map())].reverse().map(([day, n]) => ({ label: day, values: [n.android + n.ios, n.android, n.ios] }));
   const clickB = block(ga[2], ga[3], 2);
   // The website's four numbers and its App Store clicks (times) as a fifth.
@@ -271,7 +269,6 @@ ${card("Website sessions today", pick(more?.[0], "today", 2), pick(more?.[0], "y
   const gained = [...thisWeek.values()].filter((r) => !lastWeek.has(r.keys![0])).sort((a, b) => b.impressions - a.impressions).slice(0, 10);
   const lost = [...lastWeek.values()].filter((r) => !thisWeek.has(r.keys![0])).sort((a, b) => b.impressions - a.impressions).slice(0, 10);
   const hours = more?.[2].rows ?? [];
-  const calls = await translatorCalls(env, now);
   return `${strip}
 <p class="note">"Now" is the last 30 minutes; "today" is Kyiv's day so far, next to the whole of yesterday.</p>
 <p class="note">Days end yesterday, ${dates.day.now.end}, Kyiv time. Google Analytics counts website visitors who accepted cookies; Search Console is 2–3 days late and counts in Pacific time.</p>
@@ -286,7 +283,7 @@ ${table("Funnel: Google and the website to the app", funnel, [
     { label: "Downloaded, % of App Store clicks", value: (m, s) => ratio(m[4][s], m[1][s]), digits: 1 },
     { label: "All first-time downloads (Apple)", value: 5 },
     { label: "New App Store users (first opens)", value: 2 },
-  ], `${haveApple ? "Apple's numbers count UTC days, a day or two late, and never say who." : `Apple's numbers: ${apple.error ?? "no day reported yet; Apple's first reports come a day or two after the request, and the app's numbers start at its release."}`}`)}
+  ], `${haveApple ? `Apple's numbers count UTC days, a day or two late, and never say who.${apple.error ? ` Apple did not answer just now: ${apple.error}` : ""}` : `Apple's numbers: ${apple.error ?? "no day reported yet; Apple's first reports come a day or two after the request, and the app's numbers start at its release."}`}`)}
 ${table("Google Search", searchB, [
     { label: "Clicks to the site", value: 0 },
     { label: "Impressions in results", value: 1 },

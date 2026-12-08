@@ -20,12 +20,17 @@ export async function account(env: AdminEnv): Promise<ServiceAccount | null> {
 const SCOPE = "https://www.googleapis.com/auth/analytics.readonly https://www.googleapis.com/auth/webmasters.readonly";
 const API = "https://analyticsdata.googleapis.com/v1beta/properties";
 
-let token: { email: string; value: string; until: number } | undefined;
+let token: { source: string; value: string; until: number } | undefined;
 
-async function accessToken(env: AdminEnv, fetcher: typeof fetch): Promise<string> {
+/**
+ * Google's access token, kept for its hour. Called once before a tab's reports
+ * go out side by side: otherwise each of them would sign in on its own.
+ */
+export async function accessToken(env: AdminEnv, fetcher: typeof fetch = fetch): Promise<string> {
+  const source = env.GA_SERVICE_ACCOUNT ?? env.GA_CLIENT_EMAIL;
+  if (token && token.source === source && token.until > Date.now()) return token.value;
   const who = await account(env);
   if (!who) throw new Error("No Google key yet: press Connect Google Analytics");
-  if (token && token.email === who.client_email && token.until > Date.now()) return token.value;
   const assertion = await signedJwt(who, new Date(), SCOPE, "the admin page's Google key");
   const response = await fetcher(TOKEN_URL, {
     method: "POST",
@@ -34,7 +39,7 @@ async function accessToken(env: AdminEnv, fetcher: typeof fetch): Promise<string
   });
   const body = (await response.json().catch(() => null)) as { access_token?: string; expires_in?: number; error_description?: string } | null;
   if (!response.ok || !body?.access_token) throw new Error(`Google sign-in: HTTP ${response.status} ${body?.error_description ?? ""}`.trim());
-  token = { email: who.client_email, value: body.access_token, until: Date.now() + ((body.expires_in ?? 3600) - 300) * 1000 };
+  token = { source, value: body.access_token, until: Date.now() + ((body.expires_in ?? 3600) - 300) * 1000 };
   return token.value;
 }
 

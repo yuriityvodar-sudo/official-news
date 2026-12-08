@@ -5,7 +5,7 @@
 // from: the website's campaign (`ct=web-…`, site/stores.ts), a web referrer,
 // search, browse. One ongoing report request for the app (made once, then
 // kept), Apple builds its daily instances a day or two late; each instance is
-// read once, its rows for our app summed per day into ADMIN_KV.
+// read once and kept in ADMIN_KV, and a day's numbers are its newest instance's.
 import { base64url, pemToDer } from "../push/fcm";
 import type { AdminEnv } from "./env";
 
@@ -17,7 +17,7 @@ const API = "https://api.appstoreconnect.apple.com/v1";
 export const REPORTS = { downloads: "App Downloads Standard", engagement: "App Store Discovery and Engagement Standard" } as const;
 type ReportKind = keyof typeof REPORTS;
 
-/** One day's numbers from Apple, summed over the report instances read so far. */
+/** One day's numbers from Apple. */
 export interface AppleDay {
   /** First-time downloads: all, by source type, by campaign, by referring website. */
   downloads: number;
@@ -75,7 +75,29 @@ async function asc(env: AdminEnv, fetcher: typeof fetch, path: string, jwt: stri
 }
 const list = (doc: Doc) => (Array.isArray(doc.data) ? doc.data : []);
 
-const KV = { request: "asc-request", reports: "asc-reports", day: (date: string) => `asc-day:${date}`, done: (id: string) => `asc-done:${id}` };
+const KV = { request: "asc-request", reports: "asc-reports", instances: "asc-instances" };
+
+/** One daily instance of a report, as read: the day Apple made it, and our app's numbers for each day in it. */
+export interface Instance {
+  kind: ReportKind;
+  processed: string;
+  days: Record<string, AppleDay>;
+}
+
+/**
+ * Every instance read so far, in one KV value: opening the page costs one read
+ * however many days there are (until 8 Dec 2026 it was one read after another
+ * per instance, 12 seconds), and an instance read twice, by two page views at
+ * the same moment, replaces itself instead of counting twice.
+ */
+export interface AppleStore {
+  /** When Apple last had nothing new for us. */
+  checked: string | null;
+  instances: Record<string, Instance>;
+}
+
+/** Apple makes its reports once a day, so it is asked at most this often. */
+const CHECK_MS = 60 * 60_000;
 
 /** Gzipped TSV to rows of named columns. */
 async function tsvRows(gzipped: ArrayBuffer): Promise<Record<string, string>[]> {
@@ -132,62 +154,72 @@ export interface AppleStatus {
 
 /**
  * Makes sure the ongoing report request exists, then reads up to `max` daily
- * instances not read yet and sums them into ADMIN_KV. Never throws: the
- * report shows the error instead.
+ * instances not read yet, side by side, and keeps them in ADMIN_KV. Asks Apple
+ * nothing within an hour of finding nothing new. Never throws: the report
+ * shows the error instead, with the days it already has.
  */
-export async function syncApple(env: AdminEnv, fetcher: typeof fetch = fetch, now = new Date(), max = 6): Promise<AppleStatus> {
+export async function syncApple(env: AdminEnv, fetcher: typeof fetch = fetch, now = new Date(), max = 6): Promise<{ status: AppleStatus; store: AppleStore }> {
   const status: AppleStatus = { request: null, reports: {}, instancesRead: 0, error: null };
-  if (!env.ASC_PRIVATE_KEY) return { ...status, error: "No App Store Connect key yet." };
+  let store: AppleStore = { checked: null, instances: {} };
   try {
+    const [kept, knownRequest, knownReports] = await Promise.all([
+      env.ADMIN_KV.get<AppleStore>(KV.instances, "json"),
+      env.ADMIN_KV.get(KV.request),
+      env.ADMIN_KV.get<Partial<Record<ReportKind, string>>>(KV.reports, "json"),
+    ]);
+    store = kept ?? store;
+    status.request = knownRequest;
+    status.reports = knownReports ?? {};
+    if (store.checked && now.getTime() - Date.parse(store.checked) < CHECK_MS) return { status, store };
+    if (!env.ASC_PRIVATE_KEY) return { status: { ...status, error: "No App Store Connect key yet." }, store };
     const jwt = await token(env, now);
-    let request = await env.ADMIN_KV.get(KV.request);
-    if (!request) {
+    if (!status.request) {
       const found = list(await asc(env, fetcher, `/apps/${APP_ID}/analyticsReportRequests?filter[accessType]=ONGOING`, jwt));
-      request =
+      status.request =
         found[0]?.id ??
         ((
           await asc(env, fetcher, "/analyticsReportRequests", jwt, {
             data: { type: "analyticsReportRequests", attributes: { accessType: "ONGOING" }, relationships: { app: { data: { type: "apps", id: APP_ID } } } },
           })
         ).data as { id: string }).id;
-      await env.ADMIN_KV.put(KV.request, request);
+      await env.ADMIN_KV.put(KV.request, status.request);
     }
-    status.request = request;
-    const reports = (await env.ADMIN_KV.get<Partial<Record<ReportKind, string>>>(KV.reports, "json")) ?? {};
-    for (const kind of Object.keys(REPORTS) as ReportKind[]) {
-      if (reports[kind]) continue;
-      const found = list(await asc(env, fetcher, `/analyticsReportRequests/${request}/reports?filter[name]=${encodeURIComponent(REPORTS[kind])}`, jwt));
-      if (found[0]) reports[kind] = found[0].id;
+    const missing = (Object.keys(REPORTS) as ReportKind[]).filter((kind) => !status.reports[kind]);
+    for (const kind of missing) {
+      const found = list(await asc(env, fetcher, `/analyticsReportRequests/${status.request}/reports?filter[name]=${encodeURIComponent(REPORTS[kind])}`, jwt));
+      if (found[0]) status.reports[kind] = found[0].id;
     }
-    await env.ADMIN_KV.put(KV.reports, JSON.stringify(reports));
-    status.reports = reports;
-    const days = new Map<string, AppleDay>();
-    const read: string[] = [];
-    for (const kind of Object.keys(reports) as ReportKind[]) {
-      const instances = list(await asc(env, fetcher, `/analyticsReports/${reports[kind]}/instances?filter[granularity]=DAILY`, jwt));
-      for (const instance of instances) {
-        if (read.length >= max) break;
-        if (await env.ADMIN_KV.get(KV.done(instance.id))) continue;
-        for (const segment of list(await asc(env, fetcher, `/analyticsReportInstances/${instance.id}/segments`, jwt))) {
+    if (missing.length) await env.ADMIN_KV.put(KV.reports, JSON.stringify(status.reports));
+    const listed = await Promise.all(
+      (Object.keys(status.reports) as ReportKind[]).map(async (kind) =>
+        list(await asc(env, fetcher, `/analyticsReports/${status.reports[kind]}/instances?filter[granularity]=DAILY&limit=200`, jwt)).map((i) => ({
+          id: i.id,
+          kind,
+          processed: String(i.attributes?.processingDate ?? ""),
+        })),
+      ),
+    );
+    const unread = listed.flat().filter((i) => !store.instances[i.id]);
+    const read = await Promise.all(
+      unread.slice(0, max).map(async ({ id, kind, processed }): Promise<[string, Instance]> => {
+        const days = new Map<string, AppleDay>();
+        for (const segment of list(await asc(env, fetcher, `/analyticsReportInstances/${id}/segments`, jwt))) {
           const url = segment.attributes?.url;
           if (typeof url !== "string") continue;
           const file = await fetcher(url);
           if (!file.ok) throw new Error(`App Store Connect: a report file answered HTTP ${file.status}`);
           sumRows(kind, await tsvRows(await file.arrayBuffer()), days);
         }
-        read.push(instance.id);
-      }
-    }
-    for (const [date, day] of days) {
-      const old = (await env.ADMIN_KV.get<AppleDay>(KV.day(date), "json")) ?? emptyDay();
-      await env.ADMIN_KV.put(KV.day(date), JSON.stringify(merge(old, day)));
-    }
-    for (const id of read) await env.ADMIN_KV.put(KV.done(id), "1");
+        return [id, { kind, processed, days: Object.fromEntries(days) }];
+      }),
+    );
     status.instancesRead = read.length;
+    store = { checked: unread.length > max ? null : now.toISOString(), instances: { ...store.instances, ...Object.fromEntries(read) } };
+    await env.ADMIN_KV.put(KV.instances, JSON.stringify(store));
   } catch (error) {
     status.error = String(error instanceof Error ? error.message : error).replace(/[<>&]/g, "");
   }
-  return status;
+  return { status, store };
 }
 
 function merge(a: AppleDay, b: AppleDay): AppleDay {
@@ -208,12 +240,30 @@ function merge(a: AppleDay, b: AppleDay): AppleDay {
   };
 }
 
-/** The stored days from `start` to `end` (UTC, as Apple's), each read once. */
-export async function appleDays(env: AdminEnv, start: string, end: string): Promise<Map<string, AppleDay>> {
-  const dates: string[] = [];
-  for (let t = Date.parse(`${start}T00:00:00Z`); t <= Date.parse(`${end}T00:00:00Z`); t += 86_400_000) dates.push(new Date(t).toISOString().slice(0, 10));
-  const days = await Promise.all(dates.map((d) => env.ADMIN_KV.get<AppleDay>(KV.day(d), "json")));
-  return new Map(dates.flatMap((d, i) => (days[i] ? [[d, days[i]!] as [string, AppleDay]] : [])));
+/**
+ * Each day from `start` to `end` (UTC, as Apple's), from the newest instance of
+ * each report that has it. Apple sends a day again in the next instances until
+ * it is complete (downloads 2 days, engagement 3), each time whole, and "more
+ * recent" replaces "earlier" (Apple, Analytics Reports, data completeness and
+ * corrections). Until 8 Dec 2026 they were added up here: downloads showed
+ * about twice, page views and impressions about three times what they were.
+ */
+export function appleDays(store: AppleStore, start: string, end: string): Map<string, AppleDay> {
+  const newest = new Map<string, Instance>();
+  for (const instance of Object.values(store.instances)) {
+    for (const date of Object.keys(instance.days)) {
+      if (date < start || date > end) continue;
+      const key = `${date} ${instance.kind}`;
+      const best = newest.get(key);
+      if (!best || instance.processed > best.processed) newest.set(key, instance);
+    }
+  }
+  const days = new Map<string, AppleDay>();
+  for (const [key, instance] of [...newest].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const date = key.slice(0, 10);
+    days.set(date, merge(days.get(date) ?? emptyDay(), instance.days[date]));
+  }
+  return days;
 }
 
 /** The days of a range summed; null when none is stored. */
@@ -234,10 +284,10 @@ const top = (map: Record<string, number>) =>
 
 /** The Downloads tab: what Apple reported for the last 30 days, with where downloads and page views came from. */
 export async function downloadsTab(env: AdminEnv, fetcher: typeof fetch = fetch, now = new Date()): Promise<string> {
-  const status = await syncApple(env, fetcher, now);
+  const { status, store } = await syncApple(env, fetcher, now);
   const end = new Date(now.getTime() - 86_400_000).toISOString().slice(0, 10);
   const start = new Date(now.getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
-  const days = await appleDays(env, start, end);
+  const days = appleDays(store, start, end);
   const total = sumDays(days, start, end);
   const state = `<p class="note">Report request ${status.request ? esc(status.request) : "not made yet"}; reports found: ${
     Object.keys(status.reports).length ? Object.keys(status.reports).map((k) => REPORTS[k as ReportKind]).join(", ") : "none yet"

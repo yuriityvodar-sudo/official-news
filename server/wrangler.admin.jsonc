@@ -29,7 +29,7 @@
     "ASC_ISSUER_ID": "262d9442-ccf9-43ec-a74d-10bb805b13e0",
     "CF_ACCOUNT_ID": "8dc93578877d397a693094f3e2b01029"
   },
-  // This Worker's own storage, for its Google key only; no other Worker binds it.
+  // This Worker's own storage: its Google key, Apple's report days and each tab's numbers for 5 minutes; no other Worker binds it.
   "kv_namespaces": [{ "binding": "ADMIN_KV", "id": "7ae84e6c07104a778fd5da307d7bb927" }],
   // The API's database (#220), for readers' messages: this Worker reads and writes
   // only the support tables. Migrations are applied with the API's config (wrangler.jsonc).

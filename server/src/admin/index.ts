@@ -6,11 +6,11 @@ import { signedInEmail } from "./access";
 import { downloadsTab } from "./appstore";
 import { type CloudflareDay, cloudflareDays } from "./cloudflare";
 import type { AdminEnv } from "./env";
-import { KEY_NAME, type Request as Report, account, batch, forgetToken, single } from "./ga";
+import { KEY_NAME, type Request as Report, accessToken, account, batch, forgetToken, single } from "./ga";
 import { messagePost, messagesTab } from "./messages";
 import { dailyReport } from "./report";
 import { makeSelfKey, type SelfKey } from "./selfkey";
-import { PERIODS, type Tab, TABS, dayTable, eventLabel, page, table, totals } from "./page";
+import { PAGE_END, PERIODS, type Tab, TABS, WAITING, dayTable, eventLabel, page, pageStart, readNote, table, totals } from "./page";
 
 const HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -56,6 +56,7 @@ export function lastDays(days: number, now = new Date()): string[] {
 
 async function website(env: AdminEnv, days: number, fetcher: typeof fetch): Promise<string> {
   const dates = lastDays(days);
+  await accessToken(env, fetcher);
   const [[t, sources, pages, countries, returning], perDay, cf] = await Promise.all([
     batch(
       env,
@@ -83,6 +84,7 @@ ${table("New and returning", returning, ["Users", "Sessions"])}
 }
 
 async function app(env: AdminEnv, days: number, fetcher: typeof fetch): Promise<string> {
+  await accessToken(env, fetcher);
   const [core, design, home, language, build] = await Promise.all([
     batch(
       env,
@@ -147,6 +149,61 @@ function fromThisPage(request: Request): boolean {
   return request.headers.get("sec-fetch-site") === "same-origin" || request.headers.get("origin") === new URL(request.url).origin;
 }
 
+/** A tab's numbers as last read, kept in ADMIN_KV so going between tabs does not ask Google, Apple and Cloudflare again. */
+interface View {
+  at: number;
+  ms: number;
+  sections: string;
+}
+const VIEW_MS = 5 * 60_000;
+const viewKey = (tab: Tab, days: number) => (tab === "website" || tab === "app" ? `view:${tab}:${days}` : `view:${tab}`);
+
+/** A tab's sections read now, and kept for 5 minutes when every source answered. */
+async function readView(tab: Tab, days: number, env: AdminEnv, fetcher: typeof fetch): Promise<string> {
+  const at = Date.now();
+  let whole = true;
+  // 400 is Google refusing a custom dimension with no data yet: an answer, not a failure.
+  const watched = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    try {
+      const response = await fetcher(input, init);
+      if (!response.ok && response.status !== 400) whole = false;
+      return response;
+    } catch (error) {
+      whole = false;
+      throw error;
+    }
+  }) as typeof fetch;
+  try {
+    const sections =
+      tab === "daily" ? await dailyReport(env, watched) : tab === "website" ? await website(env, days, watched) : tab === "app" ? await app(env, days, watched) : await downloadsTab(env, watched);
+    const view: View = { at, ms: Date.now() - at, sections };
+    // Not kept: the page still shows, and the next view reads again.
+    if (whole) await env.ADMIN_KV.put(viewKey(tab, days), JSON.stringify(view), { expirationTtl: VIEW_MS / 1000 }).catch(() => undefined);
+    return sections + readNote(tab, days, view.at, view.ms);
+  } catch (error) {
+    // The reason only (Google's message or a missing field), never a key.
+    const why = String(error instanceof Error ? error.message : error).replace(/[<>&]/g, "");
+    const key = await env.ADMIN_KV.get<SelfKey>(KEY_NAME, "json");
+    // A self-made key Google does not know yet: show the certificate to upload.
+    return key && !env.GA_SERVICE_ACCOUNT && /sign-in|invalid_grant|JWT|signature/i.test(why)
+      ? certificateSection(key, env.GA_CLIENT_EMAIL, why)
+      : `<section style="margin-top:20px"><h2>Google Analytics did not answer</h2><p class="muted">${why}</p></section>`;
+  }
+}
+
+/** The page's top at once, then the rest when it is ready. */
+function streamed(start: string, rest: Promise<string>): Response {
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = writable.getWriter();
+  const text = new TextEncoder();
+  void (async () => {
+    await writer.write(text.encode(start));
+    await writer.write(text.encode(await rest));
+    await writer.close();
+  })().catch((error) => writer.abort(error).catch(() => undefined));
+  return new Response(readable, { headers: HEADERS });
+}
+
 const POSTS = ["/connect", "/messages/reply", "/messages/close"];
 
 export async function handleAdmin(request: Request, env: AdminEnv, fetcher: typeof fetch = fetch): Promise<Response> {
@@ -171,20 +228,10 @@ export async function handleAdmin(request: Request, env: AdminEnv, fetcher: type
   if (tab !== "downloads" && !(await account(env))) {
     return new Response(page(tab, days, email, connectSection()), { headers: HEADERS });
   }
-  let sections: string;
-  try {
-    sections =
-      tab === "daily" ? await dailyReport(env, fetcher) : tab === "website" ? await website(env, days, fetcher) : tab === "app" ? await app(env, days, fetcher) : await downloadsTab(env, fetcher);
-  } catch (error) {
-    // The reason only (Google's message or a missing field), never a key.
-    const why = String(error instanceof Error ? error.message : error).replace(/[<>&]/g, "");
-    const key = await env.ADMIN_KV.get<SelfKey>(KEY_NAME, "json");
-    // A self-made key Google does not know yet: show the certificate to upload.
-    sections = key && !env.GA_SERVICE_ACCOUNT && /sign-in|invalid_grant|JWT|signature/i.test(why)
-      ? certificateSection(key, env.GA_CLIENT_EMAIL, why)
-      : `<section style="margin-top:20px"><h2>Google Analytics did not answer</h2><p class="muted">${why}</p></section>`;
-  }
-  return new Response(request.method === "HEAD" ? null : page(tab, days, email, sections), { headers: HEADERS });
+  if (request.method === "HEAD") return new Response(null, { headers: HEADERS });
+  const kept = url.searchParams.has("fresh") ? null : await env.ADMIN_KV.get<View>(viewKey(tab, days), "json");
+  if (kept && Date.now() - kept.at < VIEW_MS) return new Response(page(tab, days, email, kept.sections + readNote(tab, days, kept.at, kept.ms)), { headers: HEADERS });
+  return streamed(pageStart(tab, days, email) + WAITING, readView(tab, days, env, fetcher).then((sections) => sections + PAGE_END));
 }
 
 export default { fetch: (request: Request, env: AdminEnv) => handleAdmin(request, env) } satisfies ExportedHandler<AdminEnv>;

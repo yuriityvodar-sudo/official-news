@@ -15,7 +15,7 @@ export interface AdminEnv {
   ADMIN_EMAILS: string;
   /** The analytics-reader service account (read only on the property), whose key this Worker makes itself (selfkey.ts). */
   GA_CLIENT_EMAIL: string;
-  /** This Worker's own storage: its Google key (selfkey.ts). Only this Worker binds it. */
+  /** This Worker's own storage: its Google key (selfkey.ts), Apple's report days (appstore.ts) and each tab's numbers for 5 minutes (index.ts). Only this Worker binds it. */
   ADMIN_KV: KVNamespace;
   /** The API's D1 database (#220): this Worker reads and writes only its support tables, readers' messages, and reads the translator's calls (#46). */
   DB: D1Database;

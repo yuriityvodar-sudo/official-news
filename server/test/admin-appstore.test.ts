@@ -83,8 +83,8 @@ describe("reading App Store Connect", () => {
       if (url.includes("/analyticsReportRequests/REQ1/reports")) {
         return Response.json({ data: [{ id: url.includes("Downloads") ? "R-DL" : "R-EN" }] });
       }
-      if (url.endsWith("/analyticsReports/R-DL/instances?filter[granularity]=DAILY")) return Response.json({ data: [{ id: "I-DL" }] });
-      if (url.endsWith("/analyticsReports/R-EN/instances?filter[granularity]=DAILY")) return Response.json({ data: [{ id: "I-EN" }] });
+      if (url.endsWith("/analyticsReports/R-DL/instances?filter[granularity]=DAILY&limit=200")) return Response.json({ data: [{ id: "I-DL", attributes: { processingDate: "2026-11-11" } }] });
+      if (url.endsWith("/analyticsReports/R-EN/instances?filter[granularity]=DAILY&limit=200")) return Response.json({ data: [{ id: "I-EN", attributes: { processingDate: "2026-11-11" } }] });
       if (url.endsWith("/analyticsReportInstances/I-DL/segments")) return Response.json({ data: [{ id: "S1", attributes: { url: "https://files.test/dl.gz" } }] });
       if (url.endsWith("/analyticsReportInstances/I-EN/segments")) return Response.json({ data: [{ id: "S2", attributes: { url: "https://files.test/en.gz" } }] });
       if (url === "https://files.test/dl.gz") return new Response(await gz(DOWNLOADS));
@@ -93,27 +93,66 @@ describe("reading App Store Connect", () => {
     }) as typeof fetch;
 
     const first = await syncApple(env, fetcher, new Date("2026-11-12T08:00:00Z"));
-    expect(first).toEqual({ request: "REQ1", reports: { downloads: "R-DL", engagement: "R-EN" }, instancesRead: 2, error: null });
+    expect(first.status).toEqual({ request: "REQ1", reports: { downloads: "R-DL", engagement: "R-EN" }, instancesRead: 2, error: null });
     expect(calls.filter((c) => c.startsWith("POST"))).toEqual(["POST /analyticsReportRequests"]);
-    const days = await appleDays(env, "2026-11-09", "2026-11-11");
+    const days = appleDays(first.store, "2026-11-09", "2026-11-11");
     expect(sumDays(days, "2026-11-10", "2026-11-10")).toMatchObject({ downloads: 10, pageViews: 32, impressions: 100 });
 
-    // The next time: no new request, no instance read twice, the same numbers.
+    // Within the hour Apple is not asked at all, and the days are still there.
     calls.length = 0;
+    const soon = await syncApple(env, fetcher, new Date("2026-11-12T08:59:00Z"));
+    expect(calls).toEqual([]);
+    expect(soon.store).toEqual(first.store);
+
+    // After it: no new request, no instance read twice, the same numbers.
     const second = await syncApple(env, fetcher, new Date("2026-11-12T09:00:00Z"));
-    expect(second.instancesRead).toBe(0);
-    expect(calls.some((c) => c.includes("segments") || c.startsWith("POST") || c.includes("/apps/"))).toBe(false);
-    expect(JSON.parse(store.get("asc-day:2026-11-10")!).downloads).toBe(10);
+    expect(second.status.instancesRead).toBe(0);
+    expect(calls).toHaveLength(2);
+    expect(calls.every((c) => c.includes("/instances?"))).toBe(true);
+    expect(appleDays(second.store, "2026-11-10", "2026-11-10").get("2026-11-10")!.downloads).toBe(10);
+
+    // Two page views at the same moment read the same instances: nothing counts twice.
+    store.delete("asc-instances");
+    const both = await Promise.all([1, 2].map(() => syncApple(env, fetcher, new Date("2026-11-12T10:00:00Z"))));
+    expect(both.map((b) => b.status.instancesRead)).toEqual([2, 2]);
+    expect(appleDays(JSON.parse(store.get("asc-instances")!), "2026-11-10", "2026-11-10").get("2026-11-10")).toMatchObject({ downloads: 10, pageViews: 32, impressions: 100 });
+
+    // More unread than one view takes: the next view goes on at once, without the hour's wait.
+    store.delete("asc-instances");
+    const part = await syncApple(env, fetcher, new Date("2026-11-12T11:00:00Z"), 1);
+    expect([part.status.instancesRead, part.store.checked]).toEqual([1, null]);
+    expect((await syncApple(env, fetcher, new Date("2026-11-12T11:00:05Z"), 1)).status.instancesRead).toBe(1);
+  });
+
+  it("takes a day from the newest instance of each report that has it, never their sum", () => {
+    const day = (n: Partial<AppleDay>): AppleDay => ({ downloads: 0, downloadsBySource: {}, downloadsByCampaign: {}, downloadsByWeb: {}, pageViews: 0, impressions: 0, pageViewsBySource: {}, pageViewsByCampaign: {}, ...n });
+    const days = appleDays(
+      {
+        checked: null,
+        instances: {
+          // The newest first: the order they were read in does not matter.
+          d2: { kind: "downloads", processed: "2026-11-19", days: { "2026-11-17": day({ downloads: 3, downloadsBySource: { "App Store search": 3 } }), "2026-11-18": day({ downloads: 1 }) } },
+          d1: { kind: "downloads", processed: "2026-11-18", days: { "2026-11-17": day({ downloads: 2, downloadsBySource: { "App Store browse": 2 } }), "2026-11-16": day({ downloads: 5 }) } },
+          e1: { kind: "engagement", processed: "2026-11-18", days: { "2026-11-17": day({ pageViews: 12, impressions: 17 }) } },
+          e2: { kind: "engagement", processed: "2026-11-20", days: { "2026-11-17": day({ pageViews: 13, impressions: 17 }) } },
+        },
+      },
+      "2026-11-17",
+      "2026-11-18",
+    );
+    expect([...days.keys()]).toEqual(["2026-11-17", "2026-11-18"]);
+    expect(days.get("2026-11-17")).toEqual(day({ downloads: 3, downloadsBySource: { "App Store search": 3 }, pageViews: 13, impressions: 17 }));
+    expect(days.get("2026-11-18")!.downloads).toBe(1);
   });
 
   it("says what is missing, and never throws, without a key or when Apple refuses", async () => {
     const { kv } = memoryKv();
-    expect((await syncApple({ ADMIN_KV: kv } as unknown as AdminEnv)).error).toBe("No App Store Connect key yet.");
+    expect((await syncApple({ ADMIN_KV: kv } as unknown as AdminEnv)).status.error).toBe("No App Store Connect key yet.");
     const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
     const pk = (await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer;
     const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...new Uint8Array(pk)))}\n-----END PRIVATE KEY-----\n`;
     const refused = (async () => new Response(JSON.stringify({ errors: [{ detail: "The API key in use does not allow this request" }] }), { status: 403 })) as unknown as typeof fetch;
-    const status = await syncApple({ ADMIN_KV: kv, ASC_KEY_ID: "K", ASC_ISSUER_ID: "I", ASC_PRIVATE_KEY: pem } as unknown as AdminEnv, refused);
+    const { status } = await syncApple({ ADMIN_KV: kv, ASC_KEY_ID: "K", ASC_ISSUER_ID: "I", ASC_PRIVATE_KEY: pem } as unknown as AdminEnv, refused);
     expect(status.error).toBe("App Store Connect: HTTP 403 The API key in use does not allow this request");
   });
 });
