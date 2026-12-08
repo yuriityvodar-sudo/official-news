@@ -15,6 +15,7 @@ Two people build this app, Yurii and Roman, each with their own Claude Code. The
 
 - `main` always works. No direct pushes; every change goes through a pull request approved by the other person.
 - Website changes are the exception (Yurii, as the repo owner, 26 Nov 2026; before: every pull request needed the other person's approval, and the website's fixes for Google's crawl drop, #350, waited days): a pull request that changes only the website (`server/src/site/`, the sitemap and indexing code in `server/src/api/`, their tests and docs) merges without the other person's approval once CI is green. Roman is kept informed through a message issue and can comment at any time. GitHub cannot require approvals per folder, so the required approvals on `main` are 0; for everything else the approval above still holds, by this rule.
+- Approvals are paused until Roman is back (Yurii and Roman, 8 Dec 2026; `docs/decisions/2026-12-08-approvals-paused.md`): Yurii's pull requests merge once CI is green, without Roman's approval. Roman can look at any change and comment at any time. Roman's pull requests are reviewed and approved by Yurii before they merge, as before. Everything else stays: a pull request for every change, tests, one merge at a time, and the fixed principles below change only when both agree. When Roman is back, this line is removed and the approval above holds again.
 - One branch per issue: `feature/<issue#>-short-name` or `fix/<issue#>-short-name`.
 - Small pull requests, each ending with a visible result: under about 500 changed lines of code (tests and docs aside); bigger work is split by screen or by step. Reviewed within a day; reviewing is planned work, not an interruption.
 - At most three open pull requests per person. Past that, the next piece waits (research, docs, a prototype) until one merges.
@@ -69,3 +70,17 @@ After the MVP, towards the App Store release (call, 16 Oct; each is an issue ass
 - A key never travels between us (no chat, email or shared vault): whoever creates it puts it straight into its home. Only Yurii, the repo owner, can add GitHub Secrets, so he creates the keys CI needs.
 - Commit a `.env.example` with variable names and empty values instead.
 - If a secret is ever committed, rotate it at once and tell the other person; deleting the commit is not enough.
+
+## Yurii's rules for every project (2026-12-03)
+
+**Every new feature is recorded and measurable from the first release.** It ships with its
+switches (a way to turn it on/off) and tracking identifiers (source tags on links, event names, a
+source/origin field). Before calling it done: name what it should change (sign-ups, use, sales),
+make the app's own data record it (a row per action; an analytics click count cannot be tied to
+an account and misses ad blockers), and show the numbers where Yurii reads them (the project's
+report). If it cannot be measured exactly, say so when it ships, not when he asks.
+
+**Answering Yurii's questions: the answer is right the first time, never a guess.** Check the
+real data first (the database, then analytics), then answer in one short line with one fact.
+Never "likely" or "probably" on a yes/no or how-many question. If the data cannot answer it, say
+so in one line and say what would make it answerable. Plain words, no jargon.

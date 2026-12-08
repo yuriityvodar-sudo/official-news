@@ -6,7 +6,10 @@
 //   - a pack:           `gp:<productId>:<purchaseToken>`.
 // Google's purchase tokens are not signed for us, so each one is asked of the
 // Play Developer API (purchases.subscriptionsv2, purchases.products) with the
-// read-only robot of PLAY_SERVICE_ACCOUNT, and then kept in the same tables as
+// robot of PLAY_SERVICE_ACCOUNT (Play permissions "View financial data" and
+// "Manage orders and subscriptions": the second is needed to acknowledge and
+// consume, and it could also refund or cancel, so the key is guarded like any
+// payment key; docs/setup.md), and then kept in the same tables as
 // Apple's (appstore/index.ts, appstore/packs.ts): one subscription row per
 // Google subscription (its first order id, which stays the same across
 // renewals), so the weekly usage, the packs and the Sandbox cap work unchanged.
