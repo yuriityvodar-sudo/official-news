@@ -70,3 +70,17 @@ After the MVP, towards the App Store release (call, 16 Oct; each is an issue ass
 - A key never travels between us (no chat, email or shared vault): whoever creates it puts it straight into its home. Only Yurii, the repo owner, can add GitHub Secrets, so he creates the keys CI needs.
 - Commit a `.env.example` with variable names and empty values instead.
 - If a secret is ever committed, rotate it at once and tell the other person; deleting the commit is not enough.
+
+## Yurii's rules for every project (2026-12-03)
+
+**Every new feature is recorded and measurable from the first release.** It ships with its
+switches (a way to turn it on/off) and tracking identifiers (source tags on links, event names, a
+source/origin field). Before calling it done: name what it should change (sign-ups, use, sales),
+make the app's own data record it (a row per action; an analytics click count cannot be tied to
+an account and misses ad blockers), and show the numbers where Yurii reads them (the project's
+report). If it cannot be measured exactly, say so when it ships, not when he asks.
+
+**Answering Yurii's questions: the answer is right the first time, never a guess.** Check the
+real data first (the database, then analytics), then answer in one short line with one fact.
+Never "likely" or "probably" on a yes/no or how-many question. If the data cannot answer it, say
+so in one line and say what would make it answerable. Plain words, no jargon.
