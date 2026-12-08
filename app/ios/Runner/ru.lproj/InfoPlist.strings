@@ -1,0 +1,2 @@
+/* The languages the app has: a .lproj folder each, so the App Store lists them (#338). */
+"CFBundleDisplayName" = "Outer News";
