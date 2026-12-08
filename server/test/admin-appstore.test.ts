@@ -1,8 +1,8 @@
 // Apple's numbers in the admin page (#60): App Store Connect's daily reports
 // read once each and summed per day, only our app's first-time downloads, and
-// what came from the website's buttons (ct=web-…) or from outernews.app.
+// what came from websites (Apple's "Web referrer"); the columns are Apple's real ones.
 import { describe, expect, it } from "vitest";
-import { APP_ID, appleDays, fromWebsite, sumDays, sumRows, syncApple, type AppleDay } from "../src/admin/appstore";
+import { APP_ID, appleDays, fromWebsites, sumDays, sumRows, syncApple, type AppleDay } from "../src/admin/appstore";
 import type { AdminEnv } from "../src/admin/env";
 
 function memoryKv() {
@@ -20,12 +20,12 @@ function memoryKv() {
 }
 
 const DOWNLOADS = [
-  "Date\tApp Name\tApp Apple Identifier\tDownload Type\tSource Type\tSource Info\tCampaign\tTerritory\tCounts",
-  `2026-11-10\tOuter News\t${APP_ID}\tFirst-time download\tWeb referrer\touternews.app\t\tCZ\t3`,
-  `2026-11-10\tOuter News\t${APP_ID}\tFirst-time download\tApp Store search\t\t\tUA\t5`,
-  `2026-11-10\tOuter News\t${APP_ID}\tFirst-time download\tWeb referrer\t\tweb-article-uk\tUA\t2`,
-  `2026-11-10\tOuter News\t${APP_ID}\tRedownload\tApp Store search\t\t\tUA\t4`,
-  `2026-11-10\tSola Bible\t6806792931\tFirst-time download\tApp Store search\t\t\tUS\t9`,
+  "Date\tApp Name\tApp Apple Identifier\tDownload Type\tApp Version\tDevice\tPlatform Version\tSource Type\tPage Type\tPre-Order\tTerritory\tCounts",
+  `2026-11-10\tOuter News\t${APP_ID}\tFirst-time download\t1.0\tiPhone\tiOS 27.1\tWeb referrer\tProduct page\t\tCZ\t3`,
+  `2026-11-10\tOuter News\t${APP_ID}\tFirst-time download\t1.0\tiPhone\tiOS 27.1\tApp Store search\tProduct page\t\tUA\t5`,
+  `2026-11-10\tOuter News\t${APP_ID}\tFirst-time download\t1.0\tiPhone\tiOS 27.1\tWeb referrer\tProduct page\t\tUA\t2`,
+  `2026-11-10\tOuter News\t${APP_ID}\tRedownload\t1.0\tiPhone\tiOS 27.1\tApp Store search\tProduct page\t\tUA\t4`,
+  `2026-11-10\tSola Bible\t6806792931\tFirst-time download\t1.0\tiPhone\tiOS 27.1\tApp Store search\tProduct page\t\tUS\t9`,
 ].join("\n");
 const ENGAGEMENT = [
   "Date\tApp Apple Identifier\tEvent\tPage Type\tSource Type\tCounts",
@@ -41,16 +41,15 @@ const rows = (tsv: string) => {
 };
 
 describe("summing Apple's rows", () => {
-  it("counts only our app's first-time downloads, by source, campaign and referring site, and page views apart from impressions", () => {
+  it("counts only our app's first-time downloads, by source, and page views apart from impressions", () => {
     const days = new Map<string, AppleDay>();
     sumRows("downloads", rows(DOWNLOADS), days);
     sumRows("engagement", rows(ENGAGEMENT), days);
     const day = days.get("2026-11-10")!;
     expect(day.downloads).toBe(10);
     expect(day.downloadsBySource).toEqual({ "Web referrer": 5, "App Store search": 5 });
-    expect(day.downloadsByCampaign).toEqual({ "web-article-uk": 2 });
-    expect(day.downloadsByWeb).toEqual({ "outernews.app": 3, "(none)": 2 });
-    expect(fromWebsite(day.downloadsByCampaign) + fromWebsite(day.downloadsByWeb)).toBe(5);
+    expect(fromWebsites(day.downloadsBySource)).toBe(5);
+    expect(fromWebsites(day.pageViewsBySource)).toBe(12);
     expect(day.impressions).toBe(100);
     expect(day.pageViews).toBe(32);
     expect(day.pageViewsBySource["Web referrer"]).toBe(12);
@@ -151,7 +150,7 @@ describe("reading App Store Connect", () => {
     broken = false;
     const second = await syncApple(env, fetcher, new Date("2026-11-12T08:01:00Z"));
     expect(Object.keys(second.store.instances).sort()).toEqual(["BAD", "GOOD"]);
-    expect(second.store.columns!.downloads).toContain("campaign");
+    expect(second.store.columns!.downloads).toContain("source type");
     // The instance without files: at the next hourly check.
     filesThere = true;
     expect((await syncApple(env, fetcher, new Date("2026-11-12T08:30:00Z"))).status.instancesRead).toBe(0);
@@ -159,7 +158,7 @@ describe("reading App Store Connect", () => {
   });
 
   it("takes a day from the newest instance of each report that has it, never their sum", () => {
-    const day = (n: Partial<AppleDay>): AppleDay => ({ downloads: 0, downloadsBySource: {}, downloadsByCampaign: {}, downloadsByWeb: {}, pageViews: 0, impressions: 0, pageViewsBySource: {}, pageViewsByCampaign: {}, ...n });
+    const day = (n: Partial<AppleDay>): AppleDay => ({ downloads: 0, downloadsBySource: {}, pageViews: 0, impressions: 0, pageViewsBySource: {}, ...n });
     const days = appleDays(
       {
         checked: null,
