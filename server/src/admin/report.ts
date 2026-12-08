@@ -5,7 +5,7 @@
 // Google Analytics (the website and the app, one property), Search Console
 // (Google Search) and, once there is a key, App Store Connect (the store).
 import type { AdminEnv } from "./env";
-import { type AppleDay, appleDays, appleLeft, fromWebsite, sumDays, syncApple } from "./appstore";
+import { type AppleDay, appleDays, appleLeft, fromWebsites, sumDays, syncApple } from "./appstore";
 import { cloudflareDays, pushReceivedDays, sumCloudflare } from "./cloudflare";
 import { type Request as Report, type Rows, accessToken, batch, googlePost, realtime, single } from "./ga";
 import { esc } from "./page";
@@ -242,8 +242,8 @@ export async function dailyReport(env: AdminEnv, fetcher: typeof fetch = fetch, 
         webB[w.id][0],
         clickB[w.id][1],
         storeB2 ? storeB2[w.id][1] : { now: 0, before: 0 },
-        applePair(w.id, (d) => fromWebsite(d.pageViewsByCampaign) + (d.pageViewsBySource["Web referrer"] ?? 0)),
-        applePair(w.id, (d) => fromWebsite(d.downloadsByCampaign) + fromWebsite(d.downloadsByWeb)),
+        applePair(w.id, (d) => fromWebsites(d.pageViewsBySource)),
+        applePair(w.id, (d) => fromWebsites(d.downloadsBySource)),
         applePair(w.id, (d) => d.downloads),
         cfPair(w.id, 0),
       ],
@@ -283,12 +283,11 @@ ${table("Funnel: Google and the website to the app", funnel, [
     { label: "Website visitors who accepted cookies (people)", value: 0 },
     { label: "Clicked App Store (people)", value: 1 },
     { label: "Clicked, % of visitors", value: (m, s) => ratio(m[1][s], m[0][s]), digits: 1 },
-    { label: "App Store page views from the website (Apple)", value: 3 },
-    { label: "Downloads from the website (Apple)", value: 4 },
-    { label: "Downloaded, % of App Store clicks", value: (m, s) => ratio(m[4][s], m[1][s]), digits: 1 },
+    { label: "App Store page views from websites (Apple)", value: 3 },
+    { label: "Downloads from websites (Apple)", value: 4 },
     { label: "All first-time downloads (Apple)", value: 5 },
     { label: "New App Store users (first opens)", value: 2 },
-  ], `${haveApple ? `Apple's numbers count UTC days, a day or two late, and never say who.${apple.error ? ` Apple did not answer just now: ${apple.error}` : ""}${appleLeft(apple)}` : `Apple's numbers: ${apple.error ?? "no day reported yet; Apple's first reports come a day or two after the request, and the app's numbers start at its release."}`}`)}
+  ], `${haveApple ? `Apple's numbers count UTC days, a day or two late, and never say who, or which website.${apple.error ? ` Apple did not answer just now: ${apple.error}` : ""}${appleLeft(apple)}` : `Apple's numbers: ${apple.error ?? "no day reported yet; Apple's first reports come a day or two after the request, and the app's numbers start at its release."}`}`)}
 ${table("Google Search", searchB, [
     { label: "Clicks to the site", value: 0 },
     { label: "Impressions in results", value: 1 },

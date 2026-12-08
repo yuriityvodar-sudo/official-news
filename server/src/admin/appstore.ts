@@ -2,8 +2,8 @@
 // Analytics Reports, read with the key "Outer News Reports" (docs/setup.md).
 // Apple never tells the app who installed from where; these reports count, per
 // day, the App Store page views and the first-time downloads by where they came
-// from: the website's campaign (`ct=web-…`, site/stores.ts), a web referrer,
-// search, browse. One ongoing report request for the app (made once, then
+// from: a web referrer, search, browse. These files never name the website or the
+// campaign (`ct=web-…`, site/stores.ts): App Store Connect itself shows those. One ongoing report request for the app (made once, then
 // kept), Apple builds its daily instances a day or two late; each instance is
 // read once and kept in ADMIN_KV, and a day's numbers are its newest instance's.
 import { base64url, pemToDer } from "../push/fcm";
@@ -13,33 +13,27 @@ import type { AdminEnv } from "./env";
 export const APP_ID = "6822820350";
 const API = "https://api.appstoreconnect.apple.com/v1";
 
-/** The two daily reports read: downloads by source and campaign, and page views and impressions. */
+/** The two daily reports read: downloads by source, and page views and impressions. */
 export const REPORTS = { downloads: "App Downloads Standard", engagement: "App Store Discovery and Engagement Standard" } as const;
 type ReportKind = keyof typeof REPORTS;
 
 /** One day's numbers from Apple. */
 export interface AppleDay {
-  /** First-time downloads: all, by source type, by campaign, by referring website. */
+  /** First-time downloads: all, and by source type. */
   downloads: number;
   downloadsBySource: Record<string, number>;
-  downloadsByCampaign: Record<string, number>;
-  downloadsByWeb: Record<string, number>;
-  /** Product page views and impressions: all, and page views by source type and campaign (when the report gives one). */
+  /** Product page views and impressions: all, and page views by source type. */
   pageViews: number;
   impressions: number;
   pageViewsBySource: Record<string, number>;
-  pageViewsByCampaign: Record<string, number>;
 }
 
 const emptyDay = (): AppleDay => ({
   downloads: 0,
   downloadsBySource: {},
-  downloadsByCampaign: {},
-  downloadsByWeb: {},
   pageViews: 0,
   impressions: 0,
   pageViewsBySource: {},
-  pageViewsByCampaign: {},
 });
 
 let signingKey: { pem: string; key: CryptoKey } | undefined;
@@ -132,15 +126,12 @@ export function sumRows(kind: ReportKind, rows: Record<string, string>[], days: 
       if (!/first[- ]time/i.test(row["download type"] ?? "")) continue;
       day.downloads += n;
       add(day.downloadsBySource, row["source type"], n);
-      if (row["campaign"]) add(day.downloadsByCampaign, row["campaign"], n);
-      if (/web/i.test(row["source type"] ?? "")) add(day.downloadsByWeb, row["source info"], n);
     } else {
       const event = (row["event"] ?? "").toLowerCase();
       if (event.includes("impression")) day.impressions += n;
       else if (event.includes("page view")) {
         day.pageViews += n;
         add(day.pageViewsBySource, row["source type"], n);
-        if (row["campaign"]) add(day.pageViewsByCampaign, row["campaign"], n);
       }
     }
   }
@@ -254,12 +245,9 @@ function merge(a: AppleDay, b: AppleDay): AppleDay {
   return {
     downloads: a.downloads + b.downloads,
     downloadsBySource: maps(a.downloadsBySource, b.downloadsBySource),
-    downloadsByCampaign: maps(a.downloadsByCampaign, b.downloadsByCampaign),
-    downloadsByWeb: maps(a.downloadsByWeb, b.downloadsByWeb),
     pageViews: a.pageViews + b.pageViews,
     impressions: a.impressions + b.impressions,
     pageViewsBySource: maps(a.pageViewsBySource, b.pageViewsBySource),
-    pageViewsByCampaign: maps(a.pageViewsByCampaign, b.pageViewsByCampaign),
   };
 }
 
@@ -296,8 +284,8 @@ export function sumDays(days: Map<string, AppleDay>, start: string, end: string)
   return total;
 }
 
-/** From the website: the campaigns of our buttons (`web…`) and Safari's or any site's referral from outernews.app. */
-export const fromWebsite = (map: Record<string, number>) => Object.entries(map).reduce((s, [k, v]) => s + (/^web/.test(k) || /outernews\.app/.test(k) ? v : 0), 0);
+/** From websites, ours or any other: Apple's files say "Web referrer" and never which site. */
+export const fromWebsites = (bySource: Record<string, number>) => Object.entries(bySource).reduce((s, [k, v]) => s + (/^web referrer$/i.test(k) ? v : 0), 0);
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const top = (map: Record<string, number>) =>
@@ -324,11 +312,9 @@ export async function downloadsTab(env: AdminEnv, fetcher: typeof fetch = fetch,
         : '<p class="muted">None.</p>'
     }</section>`;
   const byDay = [...days.entries()].sort((a, b) => b[0].localeCompare(a[0]));
-  return `<div class="cards"><div class="card"><p>First-time downloads, 30 days</p><b>${total.downloads.toLocaleString("en-US")}</b></div><div class="card"><p>Product page views</p><b>${total.pageViews.toLocaleString("en-US")}</b></div><div class="card"><p>Impressions</p><b>${total.impressions.toLocaleString("en-US")}</b></div><div class="card"><p>Downloads from the website</p><b>${(fromWebsite(total.downloadsByCampaign) + fromWebsite(total.downloadsByWeb)).toLocaleString("en-US")}</b></div></div>
+  return `<div class="cards"><div class="card"><p>First-time downloads, 30 days</p><b>${total.downloads.toLocaleString("en-US")}</b></div><div class="card"><p>Product page views</p><b>${total.pageViews.toLocaleString("en-US")}</b></div><div class="card"><p>Impressions</p><b>${total.impressions.toLocaleString("en-US")}</b></div><div class="card"><p>Downloads from websites</p><b>${fromWebsites(total.downloadsBySource).toLocaleString("en-US")}</b></div></div>
 <div class="grid">
 ${table("Downloads by source", top(total.downloadsBySource))}
-${table("Downloads by campaign (website buttons: web-…)", top(total.downloadsByCampaign))}
-${table("Downloads by referring website", top(total.downloadsByWeb))}
 ${table("Page views by source", top(total.pageViewsBySource))}
 <section><h2>By day</h2><table><thead><tr><th></th><th>Downloads</th><th>Page views</th></tr></thead><tbody>${byDay
     .map(([d, v]) => `<tr><td>${d}</td><td class="n">${v.downloads}</td><td class="n">${v.pageViews}</td></tr>`)
