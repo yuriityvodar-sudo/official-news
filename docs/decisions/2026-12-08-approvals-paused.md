@@ -4,7 +4,7 @@
 
 **What changes.** Yurii's pull requests merge once CI is green, without Roman's approval.
 
-**What stays.** Every change goes through a pull request with its tests and docs; merges go one at a time, the next one after CI on `main` is green; the fixed principles in `CLAUDE.md` change only when both agree; Roman's comments are answered as before.
+**What stays.** Roman's pull requests are reviewed and approved by Yurii before they merge, as before (Yurii, 8 Dec; the message Roman answered did not spell this out). Every change goes through a pull request with its tests and docs; merges go one at a time, the next one after CI on `main` is green; the fixed principles in `CLAUDE.md` change only when both agree; Roman's comments are answered as before.
 
 **Why.** Roman has less time for the project at the moment, and finished changes were waiting for a review.
 
