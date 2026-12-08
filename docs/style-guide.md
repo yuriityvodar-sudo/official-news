@@ -2,7 +2,7 @@
 
 How the AI writes every article in the feed (item 7). The prompt in `server/src/summarizer/prompt.ts` follows this file; change both together, in the same pull request.
 
-One AI call per article for its summary, run once on the server and stored (an unusable answer is asked again, at most 3 tries in all); translations add one call per language (#46). The call reads the official text and returns all the fields below in English.
+One AI call per article for its summary, run once on the server and stored (an unusable answer is asked again, at most 3 tries in all); translations add at most one call per language (#46; two articles share a call since 5 Dec 2026). The call reads the official text and returns all the fields below in English.
 
 **Useful news, not a retelling (#133).** A reader should see at once whether a decision concerns them, what changes for them and what to do. Every sentence gives the reader something: whether it concerns them, what changes, what to do, a date, money, a risk, or what is still unknown. The name of the act, who submitted it, background and anything else that changes nothing for the reader stay out; the source link is there for them. Tested on real articles from the live database: `docs/research/2026-10-22 Summary format test.md`.
 

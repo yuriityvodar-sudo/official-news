@@ -9,8 +9,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:official_news/core/analytics.dart';
 import 'package:official_news/core/api_client.dart';
+import 'package:official_news/core/article.dart';
 import 'package:official_news/core/countries.dart';
 import 'package:official_news/core/feed_language.dart';
+import 'package:official_news/core/feed_store.dart';
 import 'package:official_news/core/filters.dart';
 import 'package:official_news/core/home_country.dart';
 import 'package:official_news/core/news_widgets.dart';
@@ -731,19 +733,21 @@ void main() {
   });
 
   testWidgets(
-    'the choices are saved; the next launch opens with them, not the saved feed',
+    'the choices are saved; the next launch opens with them, offline too',
     (tester) async {
       final server = _Server();
       await _pump(tester, server);
       await _pick(tester, _topics, 'Economy');
+      final economy = _shown(tester);
+      expect(economy, hasLength(4));
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString('feed.where'), 'world');
       expect(prefs.getString('feed.topic'), 'economy');
       // The first page kept on the phone is still the one without a topic.
       expect(prefs.getString('feed.lastPage'), contains('"tr1"'));
 
-      // The next launch, offline: a topic's feed is not saved, so it says it
-      // could not load, rather than showing other topics' news.
+      // The next launch, offline: the topic last read opens from the phone
+      // (#94), with its own news only.
       final next = _Server()..offline = true;
       await tester.pumpWidget(const SizedBox());
       final feed = await _pump(tester, next);
@@ -751,18 +755,48 @@ void main() {
       expect(feed.topic, 'economy');
       expect(_icon(tester, _topics), CupertinoIcons.chart_bar_alt_fill);
       expect(_spoken(tester, _topics), 'Topic: Economy');
+      expect(_shown(tester), economy);
+      expect(next.feedRequests.first.queryParameters['topic'], 'economy');
+
+      // Another topic has nothing on the phone: it says it could not load,
+      // rather than showing other topics' news.
+      await _pick(tester, _topics, 'Health');
       expect(_shown(tester), isEmpty);
       expect(
         find.text("Couldn't load the news. Pull down to retry."),
         findsOneWidget,
       );
-      expect(next.feedRequests.first.queryParameters['topic'], 'economy');
 
       // For you, with no home country here, opens from the saved page at once.
       await _pick(tester, _topics, 'For you');
       expect(_shown(tester), hasLength(8));
       expect(prefs.getString('feed.where'), isNull);
       expect(prefs.getString('feed.topic'), isNull);
+    },
+  );
+
+  test(
+    'one topic page is kept, for its language, and none when empty',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await FeedStore.open();
+      final page = ArticlesPage.fromJson({
+        'items': [_week.first],
+        'nextCursor': null,
+      });
+      await store.saveLastTopicPage(page, FeedLanguage.en, 'economy');
+      expect(
+        store.lastTopicPage(FeedLanguage.en, 'economy')!.items.single.id,
+        'de1',
+      );
+      expect(store.lastTopicPage(FeedLanguage.uk, 'economy'), isNull);
+      expect(store.lastTopicPage(FeedLanguage.en, 'health'), isNull);
+
+      await store.saveLastTopicPage(page, FeedLanguage.en, 'health');
+      expect(store.lastTopicPage(FeedLanguage.en, 'economy'), isNull);
+      const empty = ArticlesPage(items: [], nextCursor: null, top: []);
+      await store.saveLastTopicPage(empty, FeedLanguage.en, 'health');
+      expect(store.lastTopicPage(FeedLanguage.en, 'health'), isNull);
     },
   );
 

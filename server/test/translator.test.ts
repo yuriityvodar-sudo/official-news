@@ -15,11 +15,13 @@ import {
   RELEASE_STALE,
   TRANSLATORS,
   runTranslator,
+  storiesPerCall,
 } from "../src/translator";
 import { toTranslation, userMessage } from "../src/translator/prompt";
 import { GROQ_URL } from "../src/translator/providers";
 import {
   ENGLISH,
+  TRANSLATED,
   stored,
   GEMMA,
   GLM_45,
@@ -1069,5 +1071,89 @@ describe("Ukrainian's and Russian's check for the other language (#46)", () => {
     expect(LANGUAGES.ru.foreign).toEqual(
       /[іїєґ]|(?<!\p{L})(?:що|це|щодо|також|буде|будуть|й|який|яка|яке|якого|яких|якому|або|але|його|вона|вони|був|була|було|були|цей|ця|цього|уряд|уряду|урядом|тепер)(?!\p{L})/iu,
     );
+  });
+});
+
+describe("two news summaries a call (TRANSLATION_STORIES_PER_CALL, #46)", () => {
+  beforeEach(async () => {
+    await only("uk", "ru");
+  });
+
+  /** The env with the switch on, as wrangler.jsonc deploys it. */
+  const pairs = () => ({ ...testEnv(), TRANSLATION_STORIES_PER_CALL: "2" });
+  const items = (...translations: Record<string, unknown>[]) => JSON.stringify({ items: translations });
+  const callRows = async () =>
+    (await env.DB.prepare("SELECT day, model, calls, stories, limited, remaining FROM translator_calls ORDER BY model").all()).results;
+
+  it("is on where deployed, and 1 otherwise", () => {
+    expect(env.TEST_STORIES_PER_CALL).toBe("2");
+    expect(storiesPerCall({ TRANSLATION_STORIES_PER_CALL: "2" })).toBe(2);
+    for (const off of ["1", undefined, "", "3", "two"]) expect(storiesPerCall({ TRANSLATION_STORIES_PER_CALL: off })).toBe(1);
+  });
+
+  it("translates two articles in one call per language, checks and stores each on its own, and counts the calls", async () => {
+    await insertNews("a", hoursAgo(3));
+    await insertNews("b", hoursAgo(2));
+    await insertNews("c", hoursAgo(1));
+    const groq = fakeGroq({
+      [QWEN]: [{ status: 200, body: chat(items(TRANSLATED.uk, TRANSLATED.uk)), headers: { "x-ratelimit-remaining-requests": "97" } }],
+      // b's Russian drops the year: only b counts an attempt.
+      [GPT_OSS]: [items(TRANSLATED.ru, { ...TRANSLATED.ru, headline: "Правительство Германии одобрило проект бюджета" })],
+    });
+
+    const results = await runTranslator(pairs(), { maxTranslations: 2, fetch: groq.fetch });
+
+    expect(outcome(results)).toEqual([`a uk ${QWEN}`, `b uk ${QWEN}`, `a ru ${GPT_OSS}`, "b ru failed"]);
+    expect(groq.requests.map((r) => r.provider)).toEqual([QWEN, GPT_OSS]);
+    const [system, user] = groq.requests[0].body.messages as { content: string }[];
+    expect(system.content).toContain("short news summaries, two at a time,");
+    expect(system.content).toContain('{"items": [...]}');
+    expect(user.content.match(/<text>/g)).toHaveLength(2);
+    expect(groq.requests[0].body).toMatchObject({ max_tokens: 1400, response_format: { type: "json_object" } });
+    expect(await translation("b", "uk")).toMatchObject({ state: "published", model: QWEN });
+    expect(await translation("b", "ru")).toMatchObject({ state: "retrying", attempts: 1 });
+    expect(String((await translation("b", "ru"))?.last_error)).toContain("headline is missing numbers of the English: 2027");
+    expect(await translation("c", "uk")).toMatchObject({ state: "queued" });
+
+    const day = new Date().toISOString().slice(0, 10);
+    expect(await callRows()).toEqual([
+      { day, model: GPT_OSS, calls: 1, stories: 2, limited: 0, remaining: null },
+      { day, model: QWEN, calls: 1, stories: 2, limited: 0, remaining: 97 },
+    ]);
+
+    // The next run adds to the day: c alone in Ukrainian is one story a call.
+    await runTranslator(pairs(), { maxTranslations: 2, fetch: groq.fetch });
+    expect(await callRows()).toContainEqual({ day, model: QWEN, calls: 2, stories: 3, limited: 0, remaining: 97 });
+  });
+
+  it("counts an attempt for both articles when the answer is not a list of two", async () => {
+    await insertNews("a", hoursAgo(2));
+    await insertNews("b", hoursAgo(1));
+    const groq = fakeGroq({ [QWEN]: [items(TRANSLATED.uk)], [GPT_OSS]: [answer("ru")] });
+
+    const results = await runTranslator(pairs(), { maxTranslations: 2, fetch: groq.fetch });
+
+    expect(outcome(results)).toEqual(["a uk failed", "b uk failed", "a ru failed", "b ru failed"]);
+    expect(await translation("a", "uk")).toMatchObject({ state: "retrying", attempts: 1 });
+    expect(String((await translation("a", "uk"))?.last_error)).toContain("the answer has 1 items for 2 news summaries");
+    expect(String((await translation("b", "ru"))?.last_error)).toContain("the answer has no list of items");
+  });
+
+  it("counts a refused call as limited, and tries the next model for both articles", async () => {
+    await insertNews("a", hoursAgo(2));
+    await insertNews("b", hoursAgo(1));
+    const groq = fakeGroq({
+      [QWEN]: [{ status: 429, body: { error: { code: "rate_limit_exceeded" } }, headers: { "x-ratelimit-remaining-requests": "0" } }],
+      [GPT_OSS]: [items(TRANSLATED.uk, TRANSLATED.uk), items(TRANSLATED.ru, TRANSLATED.ru)],
+    });
+
+    const results = await runTranslator(pairs(), { maxTranslations: 2, fetch: groq.fetch });
+
+    expect(outcome(results)).toEqual([`a uk ${GPT_OSS}`, `b uk ${GPT_OSS}`, `a ru ${GPT_OSS}`, `b ru ${GPT_OSS}`]);
+    const day = new Date().toISOString().slice(0, 10);
+    expect(await callRows()).toEqual([
+      { day, model: GPT_OSS, calls: 2, stories: 4, limited: 0, remaining: null },
+      { day, model: QWEN, calls: 1, stories: 2, limited: 1, remaining: 0 },
+    ]);
   });
 });

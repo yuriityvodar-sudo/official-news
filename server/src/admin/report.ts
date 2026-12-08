@@ -271,6 +271,7 @@ ${card("Website sessions today", pick(more?.[0], "today", 2), pick(more?.[0], "y
   const gained = [...thisWeek.values()].filter((r) => !lastWeek.has(r.keys![0])).sort((a, b) => b.impressions - a.impressions).slice(0, 10);
   const lost = [...lastWeek.values()].filter((r) => !thisWeek.has(r.keys![0])).sort((a, b) => b.impressions - a.impressions).slice(0, 10);
   const hours = more?.[2].rows ?? [];
+  const calls = await translatorCalls(env, now);
   return `${strip}
 <p class="note">"Now" is the last 30 minutes; "today" is Kyiv's day so far, next to the whole of yesterday.</p>
 <p class="note">Days end yesterday, ${dates.day.now.end}, Kyiv time. Google Analytics counts website visitors who accepted cookies; Search Console is 2–3 days late and counts in Pacific time.</p>
@@ -314,5 +315,27 @@ ${list("Landing pages, last 7 days", (more?.[4].rows ?? []).map((r) => ({ label:
 ${list("Devices, last 7 days", (more?.[3].rows ?? []).map((r) => ({ label: r.key[0], values: r.values })), ["Visitors"])}
 ${pushes.error ? `<section><h2>Notifications received</h2><p class="muted">${esc(pushes.error)}</p></section>` : list("Notifications received (phones, UTC days)", pushRows, ["All", "Android", "iPhone"])}
 ${list("Visitors by hour yesterday (Analytics' time zone)", hours.map((r) => ({ label: `${r.key[0]}:00`, values: r.values })), ["Visitors"])}
-</div>`;
+${list("Translation AI calls, last 7 days (UTC)", calls, ["Calls", "Stories", "Refused", "Left"])}
+</div>
+<p class="note">Translation calls: each Groq model's calls a day, the news summaries in them (two a call since 5 Dec 2026; one before), those Groq refused for its limit, and its requests left after the day's last call (Groq's free plan: 100 a day per model from 14 Dec 2026).</p>`;
+}
+
+/**
+ * The translator's calls per UTC day and model, the last 7 days, newest first
+ * (`translator_calls`, migration 0034, #46). "Left" is -1 when the provider did
+ * not say. Empty when the table cannot be read.
+ */
+export async function translatorCalls(env: Pick<AdminEnv, "DB">, now: Date): Promise<{ label: string; values: number[] }[]> {
+  const from = new Date(now.getTime() - 6 * DAY_MS).toISOString().slice(0, 10);
+  const rows = await env.DB.prepare(
+    "SELECT day, model, calls, stories, limited, remaining FROM translator_calls WHERE day >= ? ORDER BY day DESC, model",
+  )
+    .bind(from)
+    .all<{ day: string; model: string; calls: number; stories: number; limited: number; remaining: number | null }>()
+    .then((r) => r.results)
+    .catch(() => []);
+  return rows.map((r) => ({
+    label: `${r.day} ${r.model.replace(/^groq:(?:openai\/|qwen\/)?/, "")}`,
+    values: [r.calls, r.stories, r.limited, r.remaining ?? -1],
+  }));
 }

@@ -1,8 +1,8 @@
 import type { Env } from "../env";
 import { toStoredTime } from "../fetcher/text";
 import { LANGS, LANGUAGES, type Lang } from "./languages";
-import { type Texts, systemPrompt, toTranslation, userMessage } from "./prompt";
-import { type Provider, ProviderDown, UnusableAnswer, providerFor } from "./providers";
+import { type Texts, answerItems, systemPrompt, toTranslation, userMessage } from "./prompt";
+import { type Limits, MAX_TOKENS, type Provider, ProviderDown, UnusableAnswer, providerFor } from "./providers";
 import {
   AUTO_PAUSE,
   AUTO_PAUSE_HOURS,
@@ -70,6 +70,21 @@ export const TRANSLATORS: Record<Lang, readonly string[]> = {
 };
 
 /**
+ * News summaries per AI call (#46, 5 Dec 2026): 2 from the Worker variable
+ * TRANSLATION_STORIES_PER_CALL in wrangler.jsonc, its on/off switch (1 is one
+ * story a call, as before; deploy to change it). Groq's free plan counts
+ * requests (100 a day per model from 14 Dec 2026), and two stories a call
+ * halve them: tested on 28 real stories on 3 Dec, Ukrainian, Russian and
+ * Spanish passed the checks as often as one at a time, with about 18% fewer
+ * tokens a story. Each story of a call is checked, stored or retried on its
+ * own. A run claims this many per language. `translator_calls` counts the
+ * calls per day and model.
+ */
+export function storiesPerCall(env: Pick<Env, "TRANSLATION_STORIES_PER_CALL">): number {
+  return env.TRANSLATION_STORIES_PER_CALL?.trim() === "2" ? 2 : 1;
+}
+
+/**
  * Translations for one scheduled run: one article in each language (CLAIM
  * takes CLAIMS_PER_LANGUAGE), also when other languages have nothing to do or
  * are paused. Groq counts a request's max_tokens (700) against Qwen's 1,000
@@ -122,7 +137,7 @@ interface Job {
 }
 
 export interface TranslatorOptions {
-  /** Translations per run in all, each one article in one language; at most CLAIMS_PER_LANGUAGE per language. */
+  /** AI calls per run in all, each for one language; at most one per language. A call translates storiesPerCall(env) articles. */
   maxTranslations: number;
   now?: Date;
   /** The providers to try per language; TRANSLATORS by default. */
@@ -179,6 +194,7 @@ interface Taken {
 export async function runTranslator(env: Env, options: TranslatorOptions): Promise<TranslationResult[]> {
   const now = options.now ?? new Date();
   const orders = options.providers ?? TRANSLATORS;
+  const perCall = storiesPerCall(env);
 
   // One Provider per name, shared by the languages, so one that fails is skipped for all of them.
   const byName = new Map<string, Provider | null>();
@@ -205,7 +221,16 @@ export async function runTranslator(env: Env, options: TranslatorOptions): Promi
     // The translator runs: from now on the release waits for the translations (release.ts).
     env.DB.prepare(TRANSLATOR_RAN).bind(claimedAt),
     ...(ready.length
-      ? [env.DB.prepare(CLAIM).bind(claimedAt, feedStart, options.maxTranslations, JSON.stringify(ready), CLAIM_WINDOW, CLAIMS_PER_LANGUAGE)]
+      ? [
+          env.DB.prepare(CLAIM).bind(
+            claimedAt,
+            feedStart,
+            options.maxTranslations * perCall,
+            JSON.stringify(ready),
+            CLAIM_WINDOW,
+            CLAIMS_PER_LANGUAGE * perCall,
+          ),
+        ]
       : []),
   ]);
   // Counted from the rows returned: D1's `changes` also counts what the triggers write.
@@ -232,10 +257,11 @@ export async function runTranslator(env: Env, options: TranslatorOptions): Promi
   const results: TranslationResult[] = [];
   /** Providers that failed in this run, with why; they are not asked again until the next run. */
   const down: Record<string, string> = {};
+  const calls: Calls = new Map();
   if (claimed.length) {
     // Logged before any model call, so a run stopped by a limit still shows what it took.
     console.log(JSON.stringify({ message: "translator start", claimed: claimed.map((c) => `${c.article_id}:${c.lang}`), ...queue }));
-    results.push(...(await translate(env, claimed, providersOf, down, now, claimedAt)));
+    results.push(...(await translate(env, claimed, providersOf, down, now, claimedAt, perCall, calls)));
   }
 
   // Which languages' providers answered (a translation, or an unusable answer) and which
@@ -244,9 +270,12 @@ export async function runTranslator(env: Env, options: TranslatorOptions): Promi
   const unanswered = [...new Set(results.filter((r) => !r.provider && r.error === NO_ANSWER).map((r) => r.lang))].filter(
     (lang) => !answered.includes(lang),
   );
+  const day = claimedAt.slice(0, 10);
   const switches = await env.DB.batch<{ lang: Lang; paused?: number }>([
     ...(answered.length ? [env.DB.prepare(MARK_UP).bind(claimedAt, JSON.stringify(answered))] : []),
     ...(unanswered.length ? [env.DB.prepare(MARK_DOWN).bind(claimedAt, JSON.stringify(unanswered))] : []),
+    // The calls of this run, per model (written before AUTO_PAUSE, which stays the batch's last statement).
+    ...[...calls].map(([model, c]) => env.DB.prepare(COUNT_CALLS).bind(day, model, c.calls, c.stories, c.limited, c.remaining ?? null)),
     env.DB.prepare(AUTO_PAUSE).bind(claimedAt, ago(AUTO_PAUSE_HOURS * 3_600_000)),
   ]);
   const resumed = answered.length ? switches[0].results.filter((r) => r.paused === 0).map((r) => r.lang) : [];
@@ -259,7 +288,8 @@ export async function runTranslator(env: Env, options: TranslatorOptions): Promi
     ...(resumed.length ? { resumed } : {}),
   };
   if (claimed.length) {
-    console.log(JSON.stringify({ message: "translator run", results, ...(Object.keys(down).length ? { down } : {}), ...after }));
+    const used = Object.fromEntries([...calls].map(([model, c]) => [model, c]));
+    console.log(JSON.stringify({ message: "translator run", results, calls: used, ...(Object.keys(down).length ? { down } : {}), ...after }));
   } else if (!ready.length) {
     console.log(JSON.stringify({ message: "translator skipped", reason: "no provider available (GROQ_API_KEY, ZAI_API_KEY)", ...queue, ...after }));
   } else if (Object.keys(queue).length || Object.keys(after).length) {
@@ -271,6 +301,28 @@ export async function runTranslator(env: Env, options: TranslatorOptions): Promi
 /** The error of a translation no provider answered: an outage, a rate limit or the quota. */
 const NO_ANSWER = "no translator answered";
 
+/** A run's AI calls per provider name: how many, for how many stories, how many refused, and the provider's requests left. */
+type Calls = Map<string, { calls: number; stories: number; limited: number; remaining?: number }>;
+
+function countCall(calls: Calls, model: string, stories: number, limits: Limits) {
+  const c = calls.get(model) ?? { calls: 0, stories: 0, limited: 0 };
+  c.calls++;
+  c.stories += stories;
+  if (limits.limited) c.limited++;
+  if (limits.remaining !== undefined) c.remaining = limits.remaining;
+  calls.set(model, c);
+}
+
+/**
+ * Adds a run's calls of one model to its day in `translator_calls` (migration
+ * 0034); `remaining` is the provider's latest word, kept when this run's calls
+ * did not say. Binds: ?1 day, ?2 model, ?3 calls, ?4 stories, ?5 limited, ?6 remaining.
+ */
+export const COUNT_CALLS = `INSERT INTO translator_calls (day, model, calls, stories, limited, remaining) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+  ON CONFLICT (day, model) DO UPDATE SET
+    calls = calls + excluded.calls, stories = stories + excluded.stories, limited = limited + excluded.limited,
+    remaining = COALESCE(excluded.remaining, remaining)`;
+
 /** Translates the claimed rows one after another, and stores each outcome while the claim holds. */
 async function translate(
   env: Env,
@@ -279,6 +331,8 @@ async function translate(
   down: Record<string, string>,
   now: Date,
   claimedAt: string,
+  perCall: number,
+  calls: Calls,
 ): Promise<TranslationResult[]> {
   // The English as it is now. A claim whose English changed since it was queued is
   // given back: the next run queues the new English.
@@ -302,16 +356,28 @@ async function translate(
     }
   }
 
-  const results: TranslationResult[] = [];
+  // Each language's jobs, perCall to a call, in the order claimed (oldest English first).
+  const groups: Job[][] = [];
+  const open = new Map<Lang, Job[]>();
   for (const job of jobs) {
+    const group = open.get(job.lang);
+    if (group && group.length < perCall) group.push(job);
+    else {
+      const next = [job];
+      groups.push(next);
+      open.set(job.lang, next);
+    }
+  }
+  const results: TranslationResult[] = [];
+  for (const group of groups) {
     try {
-      results.push(await translateOne(env, job, providersOf, down, now, claimedAt));
+      results.push(...(await translateCall(env, group, providersOf, down, now, claimedAt, calls)));
     } catch (error) {
       // Anything unexpected (a D1 error while storing, an answer the checks did not
-      // expect) stops only this translation: its claim runs out in CLAIM_MINUTES and it
-      // is queued again; the other languages and the release go on (Roman, #49 review).
+      // expect) stops only this call's translations: their claims run out in CLAIM_MINUTES
+      // and they are queued again; the other languages and the release go on (Roman, #49 review).
       const message = error instanceof Error ? error.message : String(error);
-      results.push({ articleId: job.articleId, lang: job.lang, ok: false, error: `unexpected: ${message}` });
+      for (const job of group) results.push({ articleId: job.articleId, lang: job.lang, ok: false, error: `unexpected: ${message}` });
     }
   }
 
@@ -322,47 +388,82 @@ async function translate(
   return results;
 }
 
-/** One claimed translation: its providers in order, then its outcome stored while the claim holds. */
-async function translateOne(
+/**
+ * One AI call for one or more claimed translations of one language (perCall):
+ * its providers in order, then each translation's outcome stored while the
+ * claim holds. Each story's answer is checked on its own: one that passes is
+ * published, one that does not counts an attempt for that story only. An
+ * answer that is no use at all (not JSON, cut off, the wrong number of items)
+ * counts an attempt for each story of the call.
+ */
+async function translateCall(
   env: Env,
-  job: Job,
+  jobs: Job[],
   providersOf: (lang: Lang) => Provider[],
   down: Record<string, string>,
   now: Date,
   claimedAt: string,
-): Promise<TranslationResult> {
-  const language = LANGUAGES[job.lang];
+  calls: Calls,
+): Promise<TranslationResult[]> {
+  const lang = jobs[0].lang;
+  const language = LANGUAGES[lang];
   const messages = [
-    { role: "system" as const, content: systemPrompt(language) },
-    { role: "user" as const, content: userMessage(job.english) },
+    { role: "system" as const, content: systemPrompt(language, jobs.length) },
+    { role: "user" as const, content: userMessage(...jobs.map((j) => j.english)) },
   ];
-  for (const provider of providersOf(job.lang)) {
+  for (const provider of providersOf(lang)) {
     if (provider.name in down) continue;
+    let answer: unknown;
     try {
-      const checked = toTranslation(await provider.translate(messages), job.english, language);
-      if ("problems" in checked) throw new UnusableAnswer(checked.problems.join("; "));
-      return { ...(await store(env, job, checked.translation, provider.name, claimedAt)), provider: provider.name };
+      const reply = await provider.translate(messages, MAX_TOKENS * jobs.length);
+      countCall(calls, provider.name, jobs.length, reply.limits);
+      answer = reply.content;
     } catch (error) {
       if (error instanceof ProviderDown) {
+        countCall(calls, provider.name, jobs.length, error.limits);
         down[provider.name] = error.message;
         continue;
       }
       if (!(error instanceof UnusableAnswer)) throw error;
-      const why = `${provider.name}: ${error.message}`;
-      await env.DB.prepare(COUNT_ATTEMPT)
-        .bind(job.articleId, job.lang, job.source, MAX_ATTEMPTS, claimedAt, nextAttemptAt(now, RETRY_UNUSABLE_MINUTES, job.attempts), why, claimedAt)
-        .run();
-      return { articleId: job.articleId, lang: job.lang, ok: false, provider: provider.name, error: error.message };
+      countCall(calls, provider.name, jobs.length, {});
+      return Promise.all(jobs.map((job) => unusable(env, job, provider.name, error.message, now, claimedAt)));
     }
+    const answers = jobs.length === 1 ? { items: [answer] } : answerItems(answer, jobs.length);
+    if ("problems" in answers) {
+      const why = answers.problems.join("; ");
+      return Promise.all(jobs.map((job) => unusable(env, job, provider.name, why, now, claimedAt)));
+    }
+    const results: TranslationResult[] = [];
+    for (const [i, job] of jobs.entries()) {
+      const checked = toTranslation(answers.items[i], job.english, language);
+      results.push(
+        "problems" in checked
+          ? await unusable(env, job, provider.name, checked.problems.join("; "), now, claimedAt)
+          : { ...(await store(env, job, checked.translation, provider.name, claimedAt)), provider: provider.name },
+      );
+    }
+    return results;
   }
-  // Every provider for this language is down or out of quota: it waits, without an attempt.
-  const why = providersOf(job.lang)
+  // Every provider for this language is down or out of quota: its translations wait, without an attempt.
+  const why = providersOf(lang)
     .map((p) => `${p.name}: ${down[p.name]}`)
     .join("; ");
-  await env.DB.prepare(OUTAGE)
-    .bind(job.articleId, job.lang, claimedAt, nextAttemptAt(now, RETRY_OUTAGE_MINUTES, job.outageRetries), why, claimedAt)
+  const results: TranslationResult[] = [];
+  for (const job of jobs) {
+    await env.DB.prepare(OUTAGE)
+      .bind(job.articleId, job.lang, claimedAt, nextAttemptAt(now, RETRY_OUTAGE_MINUTES, job.outageRetries), why, claimedAt)
+      .run();
+    results.push({ articleId: job.articleId, lang: job.lang, ok: false, error: NO_ANSWER });
+  }
+  return results;
+}
+
+/** An answer that cannot be stored for one translation: an attempt more, with why. */
+async function unusable(env: Env, job: Job, provider: string, problem: string, now: Date, claimedAt: string): Promise<TranslationResult> {
+  await env.DB.prepare(COUNT_ATTEMPT)
+    .bind(job.articleId, job.lang, job.source, MAX_ATTEMPTS, claimedAt, nextAttemptAt(now, RETRY_UNUSABLE_MINUTES, job.attempts), `${provider}: ${problem}`, claimedAt)
     .run();
-  return { articleId: job.articleId, lang: job.lang, ok: false, error: NO_ANSWER };
+  return { articleId: job.articleId, lang: job.lang, ok: false, provider, error: problem };
 }
 
 /** Why a checked translation was not stored: the queue no longer holds this run's claim for that English. */

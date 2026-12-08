@@ -16,6 +16,12 @@ export interface Env {
    */
   ZAI_API_KEY?: string;
   /**
+   * News summaries per translation call (#46): "2" (wrangler.jsonc, since 5
+   * Dec 2026) or "1", the switch of storiesPerCall in src/translator. Not a
+   * secret; anything else, or missing, is 1.
+   */
+  TRANSLATION_STORIES_PER_CALL?: string;
+  /**
    * The Google service account that sends push notifications (#62): the whole
    * JSON key file of `fcm-sender` (client_email, private_key, project_id), whose
    * only role is Firebase Cloud Messaging API Admin. A Worker secret, never in

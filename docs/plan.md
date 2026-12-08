@@ -54,7 +54,7 @@ The plan has three levels. Only the first is fixed; everything else is a startin
 
 | Level | What it covers | Can it change? |
 | --- | --- | --- |
-| Fixed | Reliable sources with their licences respected (official websites, Wikipedia, open-licensed news; other media only as a headline and a link; #230); GitHub flow with every pull request approved by the other person; the shared definitions (article format, API, database); one AI call per article for its summary, run once on the server and stored (an unusable answer is asked again, at most 3 tries in all); translations add one call per language (#46); the fetcher's small-runs rule | Only if we both agree, in a pull request |
+| Fixed | Reliable sources with their licences respected (official websites, Wikipedia, open-licensed news; other media only as a headline and a link; #230); GitHub flow with every pull request approved by the other person; the shared definitions (article format, API, database); one AI call per article for its summary, run once on the server and stored (an unusable answer is asked again, at most 3 tries in all); translations add at most one call per language (#46; two articles share a call since 5 Dec 2026); the fetcher's small-runs rule | Only if we both agree, in a pull request |
 | Must for the MVP | The "Done when" check of each of the 8 items: news comes in, gets summarized, and shows in the feed and the detail screen | The goal stays; how we reach it is up to the owner |
 | Suggestion | Details such as Top today, the 7-day window, the "new updates" pill, dimmed read items, filters, layout and wording, cache times and other numbers | Yes. The owner decides; the app still works without them |
 
@@ -309,7 +309,7 @@ When the team grows, or we need a staging version and versioned store releases, 
 **Repo and reviews**
 
 - One repo for the whole project: `/app` (Flutter) and `/server` (Cloudflare Worker)
-- `main` is protected: no direct pushes, every pull request approved by the other person, small fixes included. The one exception is the first commit (README, CLAUDE.md, .gitignore, empty Flutter and Worker projects), pushed during Kickoff; protection is switched on right after, with no bypass for anyone
+- `main` is protected: no direct pushes, every pull request approved by the other person, small fixes included. Approvals of Yurii's pull requests are paused from 8 Dec 2026 until Roman is back; Roman's are reviewed as before (`docs/decisions/2026-12-08-approvals-paused.md`). The one exception is the first commit (README, CLAUDE.md, .gitignore, empty Flutter and Worker projects), pushed during Kickoff; protection is switched on right after, with no bypass for anyone
 - One branch per issue: `feature/<issue#>-short-name` or `fix/<issue#>-short-name`
 - Small pull requests, reviewed within a day: the reviewer's Claude Code leaves review comments on GitHub, the author's Claude Code works through them and flags anything that needs a decision, and the reviewer approves. Small means under about 500 changed lines of code (tests and docs aside); bigger work is split by screen or by step, each with a visible result
 - Flow control (17 Oct): at most three open pull requests per person, so a review never waits behind six others; past that, the next piece waits as research, docs or a prototype until one merges. Merges go in batches when both are online, in an agreed order: merge one, update the next with `main`, re-approve, merge. The "branch must be up to date" rule stays; its cost only bites when many pull requests are open
@@ -460,7 +460,7 @@ The feed shows official news from the last 7 days as one list, newest first, und
 
 ## AI summaries
 
-The summary is the product: one AI call per article for its summary, run once on the server and stored (an unusable answer is asked again, at most 3 tries in all); translations add one call per language (#46). Never on the phone.
+The summary is the product: one AI call per article for its summary, run once on the server and stored (an unusable answer is asked again, at most 3 tries in all); translations add at most one call per language (#46; two articles share a call since 5 Dec 2026). Never on the phone.
 
 **What each call returns**
 
