@@ -9,8 +9,8 @@ import 'filters.dart';
 import 'theme.dart';
 
 /// What the phone keeps between launches: the feed's language and filters, the
-/// last first page of the unfiltered feed in each language, so the app opens
-/// instantly (offline too), the articles already opened, shown dimmed (by id,
+/// last first page of the unfiltered feed in each language and of the topic
+/// last read, so the app opens instantly (offline too), the articles already opened, shown dimmed (by id,
 /// so in every language), and the last Where and Topics menus in each
 /// language, so the filters show their names at once.
 class FeedStore {
@@ -22,6 +22,7 @@ class FeedStore {
   final SharedPreferences _prefs;
 
   static const _pageKey = 'feed.lastPage';
+  static const _topicPageKey = 'feed.lastTopicPage';
   static const _readKey = 'feed.readIds';
   static const _langKey = 'feed.lang';
   static const _whereKey = 'feed.where';
@@ -88,6 +89,36 @@ class FeedStore {
     _pageKeyFor(lang, forCountry),
     jsonEncode(page.toJson()),
   );
+
+  /// The first page of [topic]'s feed in [lang], if it is the one kept (#94).
+  ArticlesPage? lastTopicPage(FeedLanguage lang, String topic) {
+    final raw = _prefs.getString(_topicPageKey);
+    if (raw == null) return null;
+    try {
+      final saved = jsonDecode(raw) as Map<String, dynamic>;
+      if (saved['topic'] != topic || saved['lang'] != lang.code) return null;
+      return ArticlesPage.fromJson(saved['page'] as Map<String, dynamic>);
+    } catch (_) {
+      return null; // a broken copy: start fresh
+    }
+  }
+
+  /// Keeps one topic's page, the last one read: the app opens with that topic,
+  /// and one page is all it can need. A topic with nothing in it keeps none.
+  Future<void> saveLastTopicPage(
+    ArticlesPage page,
+    FeedLanguage lang,
+    String topic,
+  ) => page.items.isEmpty
+      ? _prefs.remove(_topicPageKey)
+      : _prefs.setString(
+          _topicPageKey,
+          jsonEncode({
+            'topic': topic,
+            'lang': lang.code,
+            'page': page.toJson(),
+          }),
+        );
 
   /// For you or the whole world (#170): For you until the whole world is
   /// chosen. For you, the default, is not saved.

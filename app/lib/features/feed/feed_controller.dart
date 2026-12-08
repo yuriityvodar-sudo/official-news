@@ -228,6 +228,16 @@ class FeedController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The page the phone keeps for the feed chosen now: the topic's if it is
+  /// the one last read (#94), else For you's for its country or the whole
+  /// world's. Never another topic's news, nor all topics' for one.
+  ArticlesPage? _savedPage() {
+    final topic = _topic;
+    return topic == null
+        ? _store?.lastPage(language, _forCountry)
+        : _store?.lastTopicPage(language, topic);
+  }
+
   /// Shows the feed saved on the phone at once, then asks for the fresh one.
   Future<void> start() async {
     await open();
@@ -237,8 +247,7 @@ class FeedController extends ChangeNotifier {
       await _store!.markRead(id);
     }
     readIds = {...stored, ...readIds};
-    // Only the unfiltered feed is saved (#67, #68), For you's per country.
-    final saved = filtered ? null : _store!.lastPage(language, _forCountry);
+    final saved = _savedPage();
     if (saved != null) {
       _show(saved);
       loading = false;
@@ -327,7 +336,7 @@ class FeedController extends ChangeNotifier {
   /// over a feed the reader can read; Yurii, #201).
   Future<void> _reload({bool menus = true, bool keepShown = false}) async {
     _switches++;
-    final saved = filtered ? null : _store?.lastPage(language, _forCountry);
+    final saved = _savedPage();
     final quiet = keepShown && saved == null;
     if (quiet) {
       _generation++;
@@ -400,11 +409,13 @@ class FeedController extends ChangeNotifier {
       newCount = 0;
       error = null;
       loading = false;
-      // Only the unfiltered feed is kept: the one that opens offline; For
-      // you's for its country (#170).
-      if (topic == null) {
-        unawaited(_store?.saveLastPage(page, lang, forCountry));
-      }
+      // Kept, so it opens offline: For you's for its country (#170), and the
+      // topic last read (#94).
+      unawaited(
+        topic == null
+            ? _store?.saveLastPage(page, lang, forCountry)
+            : _store?.saveLastTopicPage(page, lang, topic),
+      );
     } catch (e) {
       if (generation != _generation) return;
       error = e;
