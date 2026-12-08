@@ -28,7 +28,7 @@ Jede Meldung zeigt dir ihren Wert: was passiert ist, warum es wichtig ist und wa
 • Top-Meldungen für dich: zuerst die Schlagzeilen deines Landes, dann die ganze Welt.
 • Was es für dich bedeutet: jede Zusammenfassung endet mit den Folgen für deinen Alltag.
 • KI fragen: Du hast eine Frage zu einer Meldung? Du bekommst eine klare Antwort für deine Lage.
-• In deiner Sprache: Deutsch, Englisch, Spanisch, Ukrainisch und Russisch.
+• Die App ist auf Deutsch; die Nachrichten gibt es auf Englisch, Spanisch, Ukrainisch und Russisch.
 • Mitteilungen nur für das, was wirklich zählt. Kein Lärm.
 
 Lesen ist kostenlos. Der KI-Agent ist ein optionales Abo mit wöchentlichem Nutzungslimit; zusätzliche Nutzung ist erhältlich. Die Zahlung erfolgt über deine Apple-ID. Das Abo verlängert sich automatisch, wenn es nicht mindestens 24 Stunden vor Ende des Zeitraums gekündigt wird. Verwalte es in den Einstellungen deines App Store-Accounts.
