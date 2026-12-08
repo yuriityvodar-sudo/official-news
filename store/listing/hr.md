@@ -24,15 +24,15 @@ Vijesti dana u jednoj minuti i što one znače za vas.
 
 Aplikacija i njezine vijesti dostupne su na engleskom, španjolskom, ukrajinskom i ruskom, a na hrvatskom još nisu.
 
-Uz svaku vijest vidite kako se odražava na vas: što se dogodilo, zašto je to važno i što mijenja u vašem životu, od novca i posla do doma i obitelji.
+Saznajte što se dogodilo, zašto je to važno i što to može promijeniti u vašem životu, od novca i posla do doma i obitelji.
 
 • AI sažeci vijesti: kratki, jasni i pročitani za minutu.
-• Najvažnije za vas: najveće vijesti iz cijelog svijeta i iz vaše regije.
-• Što to znači za vas: na kraju svakog sažetka piše kako vijest utječe na vašu svakodnevicu.
+• Najvažnije za vas: glavne vijesti iz cijelog svijeta i iz vaše regije na jednom mjestu.
+• Što to znači za vas: na koga utječe novi zakon ili odluka i što se time mijenja.
 • Pitajte AI: imate pitanje o nekoj vijesti? Dobit ćete jasan odgovor za svoju situaciju.
 • Obavijesti samo o onome što je zaista važno. Ništa suvišno.
 
-Čitanje je besplatno. AI agent je neobavezna pretplata s tjednim ograničenjem korištenja; dodatno korištenje možete dokupiti. Iznos se naplaćuje putem vašeg Apple računa. Pretplata se automatski obnavlja, osim ako je ne otkažete najmanje 24 sata prije kraja razdoblja. Njome upravljate u postavkama svojeg App Store računa.
+Čitanje sažetaka je besplatno. AI agent je neobavezna mjesečna pretplata s tjednim ograničenjem korištenja; dodatno korištenje možete dokupiti. Iznos se naplaćuje putem vašeg Apple računa. Pretplata se automatski obnavlja, osim ako je ne otkažete najmanje 24 sata prije kraja razdoblja. Njome upravljate u postavkama svojeg App Store računa.
 
 Uvjeti korištenja: https://outernews.app/en/terms
 Pravila privatnosti: https://outernews.app/en/privacy

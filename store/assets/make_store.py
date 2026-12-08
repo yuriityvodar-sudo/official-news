@@ -41,12 +41,27 @@ FPS = 30
 SCREENS = {"uk": "uk", "ru": "ru", "es-ES": "es", "es-MX": "es", "ca": "es"}
 
 # When the topic, the article and the question screen open in each film (seconds).
-CUTS = {"en": (5.0, 8.2, 14.85), "uk": (5.0, 7.6, 14.2), "ru": (5.0, 7.6, 14.1), "es": (5.1, 7.8, 14.25)}
+CUTS = {"en": (5.0, 8.2, 14.85), "uk": (5.0, 7.6, 14.65), "ru": (5.0, 7.6, 14.1), "es": (5.1, 7.8, 14.25)}
 LAST = 4.0   # how long the question screen stays
 
 
 def draw(path, w, h, **params):
-    """One picture from art.html; transparent where nothing is drawn."""
+    """One picture from art.html, drawn until two drawings are the same: about one in 400 comes out
+    of Chrome with a damaged edge, in the right size and without an error (8 Dec 2026)."""
+    seen = []
+    for n in range(6):
+        draw_once(f"{path}.{n}.png", w, h, **params)
+        with Image.open(f"{path}.{n}.png") as im:
+            pixels = im.convert("RGBA").tobytes()
+        if pixels in seen:
+            os.replace(f"{path}.{n}.png", path)
+            return path
+        seen.append(pixels)
+    raise RuntimeError(f"no two drawings of {path} are the same")
+
+
+def draw_once(path, w, h, **params):
+    """Transparent where nothing is drawn."""
     q = urllib.parse.urlencode({"w": w, "h": h, **params})
     for attempt in range(3):
         prof = tempfile.mkdtemp(prefix="chrome-")
@@ -99,20 +114,27 @@ def film(loc, tmp):
     mask = Image.new("L", (FW * 4, FH * 4), 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, FW * 4 - 1, FH * 4 - 1), radius=96 * 4, fill=255)
     mask.resize((FW, FH), Image.LANCZOS).save(os.path.join(tmp, "mask.png"))
+    # The simulator's recording loses the black island while a screen changes: ours stays on top of it.
+    pill = Image.new("RGBA", (154 * 4, 59 * 4), (0, 0, 0, 0))
+    ImageDraw.Draw(pill).rounded_rectangle((0, 0, 154 * 4 - 1, 59 * 4 - 1), radius=118, fill=(0, 0, 0, 255))
+    pill.resize((154, 59), Image.LANCZOS).save(os.path.join(tmp, "island.png"))
     args = ["-loop", "1", "-framerate", "30", "-i", f"{tmp}/bg.png", "-i", f"{HERE}/screens/film-{scr}.mp4",
-            "-loop", "1", "-framerate", "30", "-i", f"{tmp}/mask.png"]
+            "-loop", "1", "-framerate", "30", "-i", f"{tmp}/mask.png",
+            "-loop", "1", "-framerate", "30", "-i", f"{tmp}/island.png"]
     graph = (f"[1:v]fps=30,tpad=stop_mode=clone:stop_duration=10,trim=duration={total},scale={FW}:{FH}:flags=lanczos,"
-             f"format=rgba[f];[2:v]format=gray[m];[f][m]alphamerge[p];[0:v][p]overlay={x}:{TOP}[v0]")
+             f"format=rgba[f];[2:v]format=gray[m];[f][m]alphamerge[p];[0:v][p]overlay={x}:{TOP}[s];"
+             "[s][3:v]overlay=366:323[v0]")
     times = (0,) + cut + (total + 1,)
     for i, key in enumerate(("s1h", "s4h", "s2h", "s3h")):
         cap = draw(os.path.join(tmp, f"c{i}.png"), W, 276, kind="caption", lang=loc, a=t[key])
         args += ["-loop", "1", "-framerate", "30", "-i", cap]
         a, b = times[i], times[i + 1]
-        fade = "" if i == 0 else f"fade=in:st={a}:d=0.25:alpha=1,"
-        graph += (f";[{3 + i}:v]format=rgba,{fade}null[c{i}];"
+        # the old words go, then the new ones come: two lines never lie over each other
+        fade = ("" if i == 0 else f"fade=in:st={a}:d=0.15:alpha=1,") + f"fade=out:st={b - 0.15:.2f}:d=0.15:alpha=1,"
+        graph += (f";[{4 + i}:v]format=rgba,{fade}null[c{i}];"
                   f"[v{i}][c{i}]overlay=0:8:enable='gte(t,{a})*lt(t,{b})'[v{i + 1}]")
     args += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000", "-filter_complex", graph,
-             "-map", "[v4]", "-map", "7:a", "-t", f"{total:.2f}", "-c:v", "libx264", "-profile:v", "high",
+             "-map", "[v4]", "-map", "8:a", "-t", f"{total:.2f}", "-c:v", "libx264", "-profile:v", "high",
              "-level", "4.0", "-pix_fmt", "yuv420p", "-r", "30", "-b:v", "11M", "-maxrate", "12M", "-bufsize", "24M",
              "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
              "-metadata", f"title=Outer News film {loc}", os.path.join(OUT, loc, "film.mp4")]

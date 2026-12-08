@@ -42,7 +42,7 @@ function device(x,y,w,src,o={}){const pad=o.pad||.028,ra=o.ra||.165,d=document.c
  d.style.cssText=`left:${x}px;top:${y}px;width:${w}px;padding:${w*pad}px;border-radius:${w*ra}px;--u:${w/100}px;${o.css||''}`;
  d.innerHTML=`<div style="position:relative;overflow:hidden;border-radius:${w*(ra-pad)}px"><img src="${src}">${o.cover||island}</div>`;r.append(d);return d}
 // the simulator's screenshots leave out the black island of the real phone
-const island='<div style="position:absolute;left:35.7%;top:1.46%;width:28.6%;height:3.87%;border-radius:999px;background:#000"></div>';
+const island='<div style="position:absolute;left:39.3%;top:1.46%;width:21.4%;height:3.87%;border-radius:999px;background:#000"></div>';
 const scr=(d,i)=>`screens/${d}-${q.scr}-${i}.jpg`;
 function fit(box,maxH,items,min=.5){let k=1;const set=()=>items.forEach(([e,s])=>e.style.fontSize=s*k+'px');set();
  while((box.scrollHeight>maxH||items.some(([e])=>e.scrollWidth>e.clientWidth+1))&&k>min){k-=.03;set()}document.title='k='+k.toFixed(2)}
