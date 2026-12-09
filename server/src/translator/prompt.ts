@@ -70,7 +70,8 @@ export interface StopWords {
 export function systemPrompt(language: Language, stories = 1): string {
   const name = language.name;
   const style = language.numbers;
-  const numbers = !style.decimalComma ? "1,250,000; 3.5%" : style.thousandsDot ? "1.250.000; 3,5 %" : "1 250 000; 3,5 %";
+  const format = !style.decimalComma ? "1,250,000; 3.5%" : style.thousandsDot ? "1.250.000; 3,5 %" : "1 250 000; 3,5 %";
+  const numbers = style.scaleExample ? `${format}; ${style.scaleExample}` : format;
   const many = stories > 1;
   const what = many ? `short news summaries, ${stories === 2 ? "two" : stories} at a time,` : "short news summaries";
   const answer = many
