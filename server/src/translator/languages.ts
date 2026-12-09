@@ -66,6 +66,7 @@ export const LANGUAGES: Record<Lang, Language> = {
       months: ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"],
       // "mil millones" is a billion; a "billón" is a million millions.
       scales: [["millón|millones", 6], ["mil millones", 9], ["billón|billones", 12]],
+      scaleExample: "1.2 billion = 1.200 millones or 1,2 mil millones; 1.2 trillion = 1,2 billones",
     },
   },
   de: {
@@ -79,6 +80,7 @@ export const LANGUAGES: Record<Lang, Language> = {
       months: ["januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"],
       // A German "Billion" is a million millions.
       scales: [["millionen|million|mio\\.", 6], ["milliarden|milliarde|mrd\\.", 9], ["billionen|billion", 12]],
+      scaleExample: "1.2 billion = 1,2 Milliarden; 1.2 trillion = 1,2 Billionen",
     },
   },
 };

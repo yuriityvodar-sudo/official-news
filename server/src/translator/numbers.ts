@@ -30,6 +30,14 @@ export interface NumberStyle {
    * digits, as the prompt asks, so "500 тисяч" for 500,000 is missing.
    */
   scales: readonly (readonly [pattern: string, power: number, loose?: boolean])[];
+  /**
+   * How a billion and a trillion are written, for the prompt, in a language where
+   * the English words have a false friend: a Spanish "billón" and a German
+   * "Billion" are a million millions. Without it, Spanish answers wrote
+   * "5,2 millon" or "1,6 billones" for billions: on 22 such articles, 2 tries
+   * each, 35 of 44 answers failed the number check, with it 2 (9 Dec 2026).
+   */
+  scaleExample?: string;
 }
 
 /**

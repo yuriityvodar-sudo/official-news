@@ -17,7 +17,12 @@ describe("Spanish and German answers", () => {
 
   it("asks for the language's number format", () => {
     expect(systemPrompt(LANGUAGES.es)).toContain("from English into Spanish");
-    expect(systemPrompt(LANGUAGES.de)).toContain("written the German way (1.250.000; 3,5 %)");
+    expect(systemPrompt(LANGUAGES.de)).toContain("written the German way (1.250.000; 3,5 %; 1.2 billion = 1,2 Milliarden;");
+    // A billion in Spanish is "mil millones": a "billón" is a million millions (9 Dec 2026).
+    expect(systemPrompt(LANGUAGES.es)).toContain(
+      "written the Spanish way (1.250.000; 3,5 %; 1.2 billion = 1.200 millones or 1,2 mil millones; 1.2 trillion = 1,2 billones)",
+    );
+    expect(systemPrompt(LANGUAGES.ru)).toContain("written the Russian way (1 250 000; 3,5 %)");
     expect(systemPrompt(LANGUAGES.uk)).toContain("(1 250 000; 3,5 %)");
   });
 
