@@ -29,14 +29,21 @@ export interface NumberStyle {
    * it stands for "2.86 billion". Not thousands: a translation writes them in
    * digits, as the prompt asks, so "500 тисяч" for 500,000 is missing.
    */
-  scales: readonly (readonly [pattern: string, power: number])[];
+  scales: readonly (readonly [pattern: string, power: number, loose?: boolean])[];
 }
 
-/** The English words for millions, billions and more after a number. */
+/**
+ * The English words for millions, billions and more after a number. "m" and
+ * "b" and "tn" ("45m euros", "$5.9M", "$3B", "£1tn") are loose: the number then
+ * also stands for itself, as "100m" may be metres, "3b" a paragraph and "5 tn" tonnes.
+ */
 const ENGLISH_SCALES: NumberStyle["scales"] = [
   ["millions?", 6],
   ["billions?|bn", 9],
   ["trillions?", 12],
+  ["m", 6, true],
+  ["b", 9, true],
+  ["tn", 12, true],
 ];
 
 /**
@@ -73,17 +80,23 @@ const IDENTIFIER = /(?:№|(?<!\p{L})(?:[Nn]o\.|Nr\.|[Nn]úm\.|[Nn]\.?\s?[º°])
 /** Each language's scale words as one sticky pattern, a group per word, made once. */
 const scalePatterns = new WeakMap<NumberStyle["scales"], RegExp>();
 
-/** The power of ten of a scale word at `end` of `text` (right after a number, spaces between at most). */
-function scaleAt(text: string, end: number, scales: NumberStyle["scales"]): number | null {
+/**
+ * The scale word at `end` of `text` (right after a number, spaces or one hyphen
+ * between at most: "RM50-million", "90‑млрд‑евро"), as its entry of `scales`.
+ */
+function scaleAt(text: string, end: number, scales: NumberStyle["scales"]): NumberStyle["scales"][number] | null {
   let pattern = scalePatterns.get(scales);
   if (!pattern) {
-    pattern = new RegExp(`[\\s\\u00a0\\u202f]*(?:${scales.map(([words]) => `(${words})`).join("|")})(?!\\p{L})`, "iuy");
+    pattern = new RegExp(
+      `(?:[\\s\\u00a0\\u202f]*|[-\\u2010\\u2011])(?:${scales.map(([words]) => `(${words})`).join("|")})(?!\\p{L})`,
+      "iuy",
+    );
     scalePatterns.set(scales, pattern);
   }
   pattern.lastIndex = end;
   const match = pattern.exec(text);
   const group = match ? match.slice(1).findIndex((g) => g !== undefined) : -1;
-  return group < 0 ? null : scales[group][1];
+  return group < 0 ? null : scales[group];
 }
 
 /** A number times a power of ten, as text: ("2.86", 9) → "2860000000", ("1.2345", 3) → "1234.5". */
@@ -95,14 +108,19 @@ function scaled(value: string, power: number): string {
 
 /**
  * The numbers of a run of digits (numbersIn) with a scale word after them:
- * the last number also stands for its full value, so "2.86 billion" is also
- * 2860000000, and "2.860 millones" too. A scale word is not checked otherwise.
+ * the last number stands for its full value only, so "2.86 billion" is
+ * 2860000000, and "2.860 millones" too. So the scale word is checked: "5.2
+ * billion" is not there in "5,2 millones" (5,200,000) or in "5,2 millon" (a
+ * word the language does not have, so the number is only 5.2), 8 Dec 2026.
  */
 function withScale(found: Found[], text: string, end: number, scales: NumberStyle["scales"]): Found[] {
-  const power = scaleAt(text, end, scales);
+  const scale = scaleAt(text, end, scales);
   const last = found.at(-1)?.slots.at(-1);
-  if (power === null || !last) return found;
-  last.push(...last.filter((r) => /^\d+(?:\.\d+)?$/.test(r)).map((r) => scaled(r, power)));
+  if (!scale || !last) return found;
+  const [, power, loose] = scale;
+  const full = last.filter((r) => /^\d+(?:\.\d+)?$/.test(r)).map((r) => scaled(r, power));
+  if (loose) last.push(...full);
+  else if (full.length) last.splice(0, last.length, ...full);
   return found;
 }
 
