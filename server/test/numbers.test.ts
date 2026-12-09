@@ -60,6 +60,8 @@ describe("missingNumbers", () => {
     ["from 9 to 16.30 hours", "з 9 до 16.30"],
     // An amount in millions for billions, by its full value.
     ["€2.86 billion", "2 860 млн євро"],
+    ["the €90 billion loan", "кредит на 90‑млрд‑євро"],
+    ["UMNO pays RM50-million fine", "UMNO сплатила штраф у 50 млн ринггітів"],
     ["1,500 million euros", "1,5 млрд євро"],
   ])("finds every number of %j in %j", (english, translation) => {
     expect(missingNumbers(english, translation, UK)).toEqual([]);
@@ -132,6 +134,13 @@ describe("missingNumbers", () => {
     ["€1.2 billion", "1.200 millones de euros"],
     ["€2.86 billion", "2,86 mil millones de euros"],
     ["1.5 million people", "1.500.000 personas"],
+    // Short and hyphenated scale words (and "m" that may be metres).
+    ["Govt approves 45m euros", "El Gobierno aprueba 45 millones de euros"],
+    ["$5.9M in assets", "5,9 millones de dólares en activos"],
+    ["a RM50-million fine", "una multa de 50 millones de RM"],
+    ["£1tn of debt", "1 billón de libras de deuda"],
+    ["a 100m sprint", "una carrera de 100 m"],
+    ["$6.3bn", "6.300 millones de dólares"],
   ])("finds every number of %j in the Spanish %j", (english, translation) => {
     expect(missingNumbers(english, translation, ES)).toEqual([]);
   });
@@ -166,6 +175,16 @@ describe("missingNumbers", () => {
     ["a wrong time with a colon", "from 9 to 16.30 hours", "de 9 a 16:40 horas", ES, ["16.30"]],
     ["an amount a thousand times too large", "€2.86 billion", "2.860 mil millones de euros", ES, ["2.86"]],
     ["a changed amount in millions", "€2.86 billion", "2.680 millones de euros", ES, ["2.86"]],
+    // The scale word is checked too (8 Dec 2026: "5,2 millon euros" went out for €5.2 billion).
+    ["millions for billions", "€5.2 billion", "5,2 millones de euros", ES, ["5.2"]],
+    ["a scale word the language does not have", "€5.2 billion", "5,2 millon euros", ES, ["5.2"]],
+    ["a Spanish billón (a million millions) for a billion", "€5.2 billion", "5,2 billones de euros", ES, ["5.2"]],
+    ["millions for billions", "€5.2 billion", "5,2 млн євро", UK, ["5.2"]],
+    ["billions for millions", "300 million people", "300 миллиардов человек", RU, ["300"]],
+    ["the scale word dropped", "€5.2 billion", "5,2 Euro", DE, ["5.2"]],
+    ["millions for billions", "€5.2 billion", "5,2 Millionen Euro", DE, ["5.2"]],
+    ["millions for a short billion", "$6.3bn", "6,3 millones de dólares", ES, ["6.3"]],
+    ["millions for a hyphenated billion", "a RM50-billion fine", "una multa de 50 millones de RM", ES, ["50"]],
   ])("reports %s", (_, english, translation, style, missing) => {
     expect(missingNumbers(english, translation, style)).toEqual(missing);
   });
