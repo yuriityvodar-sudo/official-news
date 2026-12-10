@@ -6,6 +6,6 @@
 
 **How we measure it.** Before (live `translation_events`, 7 days to 3 Dec): Russian 659 calls, Ukrainian 578, Spanish 576, one call per story. After: `translator_calls` per day and model, in the daily report; the change should halve the calls a day, with no more failed translations than before (`translation_events`, state `failed`).
 
-**Who decided.** Yurii, as the repo owner, on 8 Dec 2026 ("it ok u can change it"), the fixed principle included, because of the 14 Dec date. Roman was asked on 8 Dec (#363, #364) and had not answered; if Roman disagrees, the switch turns it back to one a call.
+**Who decided.** Yurii, as the repo owner, on 8 Dec 2026 ("it ok u can change it"), the fixed principle included, because of the 14 Dec date. Roman was asked on 8 Dec (#363, #364) and agreed on 10 Dec (#381), the fixed principle as #364 changed it included: translations add at most one call per language, with two news summaries per Groq call.
 
 **Status.** Merged with #364 (Yurii's side, #46). Not done here: a language whose models are all out of requests still waits up to 2 hours before the release goes on without it (`AUTO_PAUSE_HOURS`); with Groq's gradual refill an outage should last minutes, and the new count will show whether that needs changing.
