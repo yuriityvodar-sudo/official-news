@@ -85,6 +85,34 @@ export function storiesPerCall(env: Pick<Env, "TRANSLATION_STORIES_PER_CALL">): 
 }
 
 /**
+ * How long a lone new article waits for a second one to share its AI call
+ * (#46, 10 Dec 2026), in minutes: the Worker variable
+ * TRANSLATION_BATCH_WAIT_MINUTES in wrangler.jsonc, its on/off switch ("0" or
+ * missing: nothing waits, as before; at most 30). Groq's free plan allows 100
+ * requests a day per model from 14 Dec 2026, and a call carries two stories
+ * only when two wait: on 8 Dec 2026 calls carried 1.25 stories and one model
+ * needed 122 calls on the busiest day. With a wait of 10 minutes, 30 real days
+ * replayed needed at most 90 a day from one model; an article reaches the feed
+ * about 2 minutes later on a typical day, at most about 10. CLAIM's ?7;
+ * `translator_calls` shows the stories per call. Only with two stories a call.
+ */
+export function batchWaitMinutes(env: Pick<Env, "TRANSLATION_BATCH_WAIT_MINUTES">): number {
+  const minutes = Number(env.TRANSLATION_BATCH_WAIT_MINUTES?.trim() || 0);
+  return Number.isInteger(minutes) && minutes > 0 ? Math.min(minutes, 30) : 0;
+}
+
+/**
+ * CLAIM's ?7: a lone row queued at this time or before goes. A minute less
+ * than the wait, as the runs come every 2 minutes but start a few seconds
+ * apart, and both times are the runs' own clocks: so the run `minutes` after
+ * the one that queued it takes it, whichever second either started at, and
+ * the one 2 minutes earlier does not. With no wait, now (nothing waits).
+ */
+export function waitCutoff(now: Date, minutes: number): string {
+  return toStoredTime(new Date(now.getTime() - Math.max(0, minutes - 1) * 60_000));
+}
+
+/**
  * Translations for one scheduled run: one article in each language (CLAIM
  * takes CLAIMS_PER_LANGUAGE), also when other languages have nothing to do or
  * are paused. Groq counts a request's max_tokens (700) against Qwen's 1,000
@@ -229,6 +257,7 @@ export async function runTranslator(env: Env, options: TranslatorOptions): Promi
             JSON.stringify(ready),
             CLAIM_WINDOW,
             CLAIMS_PER_LANGUAGE * perCall,
+            waitCutoff(now, batchWaitMinutes(env)),
           ),
         ]
       : []),
@@ -275,7 +304,9 @@ export async function runTranslator(env: Env, options: TranslatorOptions): Promi
     ...(answered.length ? [env.DB.prepare(MARK_UP).bind(claimedAt, JSON.stringify(answered))] : []),
     ...(unanswered.length ? [env.DB.prepare(MARK_DOWN).bind(claimedAt, JSON.stringify(unanswered))] : []),
     // The calls of this run, per model (written before AUTO_PAUSE, which stays the batch's last statement).
-    ...[...calls].map(([model, c]) => env.DB.prepare(COUNT_CALLS).bind(day, model, c.calls, c.stories, c.limited, c.remaining ?? null)),
+    ...[...calls].map(([model, c]) =>
+      env.DB.prepare(COUNT_CALLS).bind(day, model, c.calls, c.stories, c.limited, c.remaining ?? null, c.lowest ?? null, c.limit ?? null),
+    ),
     env.DB.prepare(AUTO_PAUSE).bind(claimedAt, ago(AUTO_PAUSE_HOURS * 3_600_000)),
   ]);
   const resumed = answered.length ? switches[0].results.filter((r) => r.paused === 0).map((r) => r.lang) : [];
@@ -301,27 +332,40 @@ export async function runTranslator(env: Env, options: TranslatorOptions): Promi
 /** The error of a translation no provider answered: an outage, a rate limit or the quota. */
 const NO_ANSWER = "no translator answered";
 
-/** A run's AI calls per provider name: how many, for how many stories, how many refused, and the provider's requests left. */
-type Calls = Map<string, { calls: number; stories: number; limited: number; remaining?: number }>;
+/**
+ * A run's AI calls per provider name: how many, for how many stories, how many
+ * refused, the provider's requests left after the last one and the fewest it
+ * reported, and its requests a day.
+ */
+type Calls = Map<string, { calls: number; stories: number; limited: number; remaining?: number; lowest?: number; limit?: number }>;
 
 function countCall(calls: Calls, model: string, stories: number, limits: Limits) {
   const c = calls.get(model) ?? { calls: 0, stories: 0, limited: 0 };
   c.calls++;
   c.stories += stories;
   if (limits.limited) c.limited++;
-  if (limits.remaining !== undefined) c.remaining = limits.remaining;
+  if (limits.remaining !== undefined) {
+    c.remaining = limits.remaining;
+    c.lowest = Math.min(c.lowest ?? limits.remaining, limits.remaining);
+  }
+  if (limits.limit !== undefined) c.limit = limits.limit;
   calls.set(model, c);
 }
 
 /**
- * Adds a run's calls of one model to its day in `translator_calls` (migration
- * 0034); `remaining` is the provider's latest word, kept when this run's calls
- * did not say. Binds: ?1 day, ?2 model, ?3 calls, ?4 stories, ?5 limited, ?6 remaining.
+ * Adds a run's calls of one model to its day in `translator_calls` (migrations
+ * 0034, 0035); `remaining` and `limit_requests` are the provider's latest
+ * word, `min_remaining` the fewest requests left it reported that day, each
+ * kept when this run's calls did not say. Binds: ?1 day, ?2 model, ?3 calls,
+ * ?4 stories, ?5 limited, ?6 remaining, ?7 the run's fewest left, ?8 requests a day.
  */
-export const COUNT_CALLS = `INSERT INTO translator_calls (day, model, calls, stories, limited, remaining) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+export const COUNT_CALLS = `INSERT INTO translator_calls (day, model, calls, stories, limited, remaining, min_remaining, limit_requests)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
   ON CONFLICT (day, model) DO UPDATE SET
     calls = calls + excluded.calls, stories = stories + excluded.stories, limited = limited + excluded.limited,
-    remaining = COALESCE(excluded.remaining, remaining)`;
+    remaining = COALESCE(excluded.remaining, remaining),
+    min_remaining = MIN(COALESCE(min_remaining, excluded.min_remaining), COALESCE(excluded.min_remaining, min_remaining)),
+    limit_requests = COALESCE(excluded.limit_requests, limit_requests)`;
 
 /** Translates the claimed rows one after another, and stores each outcome while the claim holds. */
 async function translate(
@@ -425,7 +469,7 @@ async function translateCall(
         continue;
       }
       if (!(error instanceof UnusableAnswer)) throw error;
-      countCall(calls, provider.name, jobs.length, {});
+      countCall(calls, provider.name, jobs.length, error.limits);
       return Promise.all(jobs.map((job) => unusable(env, job, provider.name, error.message, now, claimedAt)));
     }
     const answers = jobs.length === 1 ? { items: [answer] } : answerItems(answer, jobs.length);

@@ -54,7 +54,7 @@ The plan has three levels. Only the first is fixed; everything else is a startin
 
 | Level | What it covers | Can it change? |
 | --- | --- | --- |
-| Fixed | Reliable sources with their licences respected (official websites, Wikipedia, open-licensed news; other media only as a headline and a link; #230); GitHub flow with every pull request approved by the other person; the shared definitions (article format, API, database); one AI call per article for its summary, run once on the server and stored (an unusable answer is asked again, at most 3 tries in all); translations add at most one call per language (#46; two articles share a call since 5 Dec 2026); the fetcher's small-runs rule | Only if we both agree, in a pull request |
+| Fixed | Reliable sources with their licences respected (official websites, Wikipedia, open-licensed news; other media only as a headline and a link; #230); GitHub flow with every pull request approved by the other person; the shared definitions (article format, API, database); one AI call per article for its summary, run once on the server and stored (an unusable answer is asked again, at most 3 tries in all); translations add at most one call per language (#46; two articles share a call since 5 Dec 2026, and a lone one waits up to 10 minutes for a second since 10 Dec); the fetcher's small-runs rule | Only if we both agree, in a pull request |
 | Must for the MVP | The "Done when" check of each of the 8 items: news comes in, gets summarized, and shows in the feed and the detail screen | The goal stays; how we reach it is up to the owner |
 | Suggestion | Details such as Top today, the 7-day window, the "new updates" pill, dimmed read items, filters, layout and wording, cache times and other numbers | Yes. The owner decides; the app still works without them |
 
@@ -460,7 +460,7 @@ The feed shows official news from the last 7 days as one list, newest first, und
 
 ## AI summaries
 
-The summary is the product: one AI call per article for its summary, run once on the server and stored (an unusable answer is asked again, at most 3 tries in all); translations add at most one call per language (#46; two articles share a call since 5 Dec 2026). Never on the phone.
+The summary is the product: one AI call per article for its summary, run once on the server and stored (an unusable answer is asked again, at most 3 tries in all); translations add at most one call per language (#46; two articles share a call since 5 Dec 2026, and a lone one waits up to 10 minutes for a second since 10 Dec). Never on the phone.
 
 **What each call returns**
 

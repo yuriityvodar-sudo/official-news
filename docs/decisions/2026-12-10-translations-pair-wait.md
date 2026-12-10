@@ -1,0 +1,15 @@
+# Translations: a lone article waits up to 10 minutes for a second one
+
+**Decision (10 Dec 2026, #46).** Two news summaries share one Groq call since 5 Dec 2026, but only when two wait at once: on 8 to 10 Dec a call carried 1.25 stories. Now a language's lone new article waits up to 10 minutes for a second one, then goes on its own. A due retry never waits (it has waited already). The switch is the Worker variable `TRANSLATION_BATCH_WAIT_MINUTES` in `server/wrangler.jsonc` ("10"; "0" is no wait, as before; at most 30). The models, their order and the prompt do not change. `translator_calls` also keeps the fewest requests left Groq reported each day (`min_remaining`; `remaining` keeps only the day's last word) and Groq's daily limit (`limit_requests`), migration 0035; the daily report shows both, and the minutes from English summary to the feed per day (half within, 9 in 10 within).
+
+**Why.** Groq's free plan allows 100 requests a day per model from 14 Dec 2026 (its email; the headers will confirm it). On the busiest day, 8 Dec, one model needed 122 calls (130 in the worst 24 hours). The last 30 days of real arrivals replayed with a 10-minute wait need at most 90 a day from one model (96 in any 24 hours), with no refusal either way Groq may count; the replay ran about 4% above the real counts of 9 Dec. Pairing is already proven: two a call passed the checks as often as one on 28 stories (3 Dec), and since 5 Dec the unusable answers per try fell (Ukrainian 2.3%, Russian 10.5%, Spanish 2.6%, against 4.2%, 20.6%, 5.3% over 30 mostly single-story days; other changes fell in the same days, so this shows "no worse"). Rejected: routing by each model's requests left (it moves Ukrainian off Qwen, and gpt-oss-120b wrote worse Ukrainian), one call for all three languages (36 of 45 answers passed, a failure hits every language, and Qwen's output-token limit a minute refuses long stories), and Ukrainian or Russian on gpt-oss-20b (visible errors).
+
+**What readers notice.** As the feed is released in every language at once, a lone article reaches every feed, push notifications included, up to 10 minutes later: about 2 minutes later on a typical day (replayed; since 5 Dec half the articles took 1.5 minutes, 9 in 10 within 5.2).
+
+**How we measure it.** `translator_calls` per day and model (calls, stories per call, refused, fewest left, limit) and the minutes to the feed, in the daily report. Act on any one: a model at 90 calls or more a day, a refused call on a day, fewer than 15 requests left. The next step then is three stories a call for Russian and Spanish, after a quality test.
+
+**Still unproven.** Whether refused calls count against the 100; whether the refill stays gradual at 100 a day; the delay figures are replayed, not measured. Room left is about 10%: a day 20% busier than 8 Dec could pass 100 on one model, and then the article waits and is retried, as today.
+
+**Who decided.** Yurii, 10 Dec 2026 ("yes"), after the analysis (pairs with a 10-minute wait, about 2 minutes later on a typical day). Not a fixed principle: still at most one call per language.
+
+**Status.** Built in this pull request; deploy before 14 Dec.

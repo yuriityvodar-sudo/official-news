@@ -14,11 +14,14 @@ import {
   NOT_STORED,
   RELEASE_STALE,
   TRANSLATORS,
+  batchWaitMinutes,
   runTranslator,
+  waitCutoff,
   storiesPerCall,
 } from "../src/translator";
 import { toTranslation, userMessage } from "../src/translator/prompt";
 import { GROQ_URL } from "../src/translator/providers";
+import { toStoredTime } from "../src/fetcher/text";
 import {
   ENGLISH,
   TRANSLATED,
@@ -233,7 +236,7 @@ describe("runTranslator", () => {
     expect(enqueue).toContain("SEARCH a USING INDEX articles_news_summarized (summarized_at>?)");
     expect(enqueue).toContain("SEARCH w USING COVERING INDEX article_translations_source (lang=?");
     // Per language, the waiting rows in order and the due retries, each through its own partial index.
-    const claim = await plan(CLAIM, minutesAgo(0), hoursAgo(7 * 24), 2, '["uk","ru"]', CLAIM_WINDOW, CLAIMS_PER_LANGUAGE);
+    const claim = await plan(CLAIM, minutesAgo(0), hoursAgo(7 * 24), 2, '["uk","ru"]', CLAIM_WINDOW, CLAIMS_PER_LANGUAGE, minutesAgo(10));
     expect(claim).toContain("SEARCH x USING INDEX article_translations_ready (lang=?)");
     expect(claim).toContain("SEARCH x USING COVERING INDEX article_translations_retry (lang=? AND next_attempt_at<?)");
     expect(claim).toContain("SEARCH r USING INTEGER PRIMARY KEY (rowid=?)");
@@ -412,9 +415,9 @@ describe("runTranslator", () => {
     const busy = await rowsRead(async () => {
       expect(outcome(await idleRun())).toEqual([`latest uk ${QWEN}`, `latest ru ${GPT_OSS}`]);
     });
-    // 193 here, with the state log and the counts the triggers keep, the claim's order per language
-    // (articles waiting for release first), the switches and the release.
-    expect(busy).toBeLessThanOrEqual(200);
+    // 204 here, with the state log and the counts the triggers keep, the claim's order and its count
+    // for the wait for a pair per language (articles waiting for release first), the switches and the release.
+    expect(busy).toBeLessThanOrEqual(210);
   });
 
   it("does not store a translation of an English that changed meanwhile, and keeps the new English queued", async () => {
@@ -1155,5 +1158,129 @@ describe("two news summaries a call (TRANSLATION_STORIES_PER_CALL, #46)", () => 
       { day, model: GPT_OSS, calls: 2, stories: 4, limited: 0, remaining: null },
       { day, model: QWEN, calls: 1, stories: 2, limited: 1, remaining: 0 },
     ]);
+  });
+
+  it("keeps the fewest requests left of the day and the limit Groq says", async () => {
+    await insertNews("a", hoursAgo(2));
+    await insertNews("b", hoursAgo(1));
+    await only("uk");
+    const limits = (left: string) => ({ "x-ratelimit-remaining-requests": left, "x-ratelimit-limit-requests": "100" });
+    const groq = fakeGroq({
+      [QWEN]: [
+        { status: 200, body: chat(items(TRANSLATED.uk, TRANSLATED.uk)), headers: limits("61") },
+        { status: 200, body: chat(answer("uk")), headers: limits("64") },
+      ],
+    });
+    await runTranslator(pairs(), { maxTranslations: 2, fetch: groq.fetch });
+    await insertNews("c", hoursAgo(0.5));
+    await runTranslator(pairs(), { maxTranslations: 2, fetch: groq.fetch });
+
+    const row = await env.DB.prepare("SELECT calls, remaining, min_remaining, limit_requests FROM translator_calls WHERE model = ?").bind(QWEN).first();
+    expect(row).toEqual({ calls: 2, remaining: 64, min_remaining: 61, limit_requests: 100 });
+  });
+});
+
+describe("Groq's limits with an unusable answer (#46)", () => {
+  it("are counted too", async () => {
+    await only("uk");
+    await insertNews("a", hoursAgo(1));
+    const groq = fakeGroq({
+      [QWEN]: [{ status: 400, body: { error: { code: "json_validate_failed" } }, headers: { "x-ratelimit-remaining-requests": "42", "x-ratelimit-limit-requests": "100" } }],
+    });
+
+    await runTranslator(testEnv(), { maxTranslations: 1, fetch: groq.fetch });
+
+    expect(await translation("a", "uk")).toMatchObject({ state: "retrying", attempts: 1 });
+    const row = await env.DB.prepare("SELECT calls, remaining, min_remaining, limit_requests FROM translator_calls WHERE model = ?").bind(QWEN).first();
+    expect(row).toEqual({ calls: 1, remaining: 42, min_remaining: 42, limit_requests: 100 });
+  });
+});
+
+describe("the wait for a pair (TRANSLATION_BATCH_WAIT_MINUTES, #46)", () => {
+  beforeEach(async () => {
+    await only("uk", "ru");
+  });
+
+  /** Two stories a call, and a lone article waits `minutes` for a second one, as wrangler.jsonc deploys it. */
+  const waits = (minutes = "10") => ({ ...testEnv(), TRANSLATION_STORIES_PER_CALL: "2", TRANSLATION_BATCH_WAIT_MINUTES: minutes });
+  const items = (...translations: Record<string, unknown>[]) => JSON.stringify({ items: translations });
+  const later = (start: Date, minutes: number) => new Date(start.getTime() + minutes * 60_000);
+
+  it("is 10 minutes where deployed, at most 30, and none otherwise", () => {
+    expect(env.TEST_BATCH_WAIT_MINUTES).toBe("10");
+    expect(batchWaitMinutes({ TRANSLATION_BATCH_WAIT_MINUTES: "10" })).toBe(10);
+    expect(batchWaitMinutes({ TRANSLATION_BATCH_WAIT_MINUTES: " 45 " })).toBe(30);
+    for (const off of ["0", undefined, "", "-5", "2.5", "ten"]) expect(batchWaitMinutes({ TRANSLATION_BATCH_WAIT_MINUTES: off })).toBe(0);
+  });
+
+  it("holds a lone new article, and sends it with the next one in one call", async () => {
+    await insertNews("a", hoursAgo(1));
+    const groq = fakeGroq({ [QWEN]: [items(TRANSLATED.uk, TRANSLATED.uk)], [GPT_OSS]: [items(TRANSLATED.ru, TRANSLATED.ru)] });
+    const start = new Date();
+
+    expect(await runTranslator(waits(), { maxTranslations: 2, now: start, fetch: groq.fetch })).toEqual([]);
+    expect(await runTranslator(waits(), { maxTranslations: 2, now: later(start, 8), fetch: groq.fetch })).toEqual([]);
+    expect(groq.requests).toHaveLength(0);
+    expect(await translation("a", "uk")).toMatchObject({ state: "queued" });
+    expect(await releasedOrder()).toEqual([]);
+
+    await insertNews("b", hoursAgo(0.5));
+    const results = await runTranslator(waits(), { maxTranslations: 2, now: later(start, 8), fetch: groq.fetch });
+
+    expect(outcome(results)).toEqual([`a uk ${QWEN}`, `b uk ${QWEN}`, `a ru ${GPT_OSS}`, `b ru ${GPT_OSS}`]);
+    expect(groq.requests.map((r) => r.provider)).toEqual([QWEN, GPT_OSS]);
+    expect(await releasedOrder()).toEqual(["a", "b"]);
+  });
+
+  it("sends a lone article on its own once it has waited the whole wait", async () => {
+    await insertNews("a", hoursAgo(1));
+    const groq = fakeGroq({ [QWEN]: [answer("uk")], [GPT_OSS]: [answer("ru")] });
+    const start = new Date();
+
+    await runTranslator(waits(), { maxTranslations: 2, now: start, fetch: groq.fetch });
+    const results = await runTranslator(waits(), { maxTranslations: 2, now: later(start, 10), fetch: groq.fetch });
+
+    expect(outcome(results)).toEqual([`a uk ${QWEN}`, `a ru ${GPT_OSS}`]);
+    expect(groq.requests.map((r) => (r.body.messages as { content: string }[])[1].content.match(/<text>/g)?.length)).toEqual([1, 1]);
+    expect(await releasedOrder()).toEqual(["a"]);
+  });
+
+  it("sends it with the run 10 minutes later, whichever second each run started at", async () => {
+    await insertNews("a", hoursAgo(1));
+    const groq = fakeGroq({ [QWEN]: [answer("uk")], [GPT_OSS]: [answer("ru")] });
+    const start = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 20 * 60_000);
+    const at = (minutes: number, seconds: number) => new Date(start.getTime() + minutes * 60_000 + seconds * 1000);
+
+    await runTranslator(waits(), { maxTranslations: 2, now: at(0, 3), fetch: groq.fetch });
+    expect(await runTranslator(waits(), { maxTranslations: 2, now: at(8, 59), fetch: groq.fetch })).toEqual([]);
+    const results = await runTranslator(waits(), { maxTranslations: 2, now: at(10, 1), fetch: groq.fetch });
+
+    expect(outcome(results)).toEqual([`a uk ${QWEN}`, `a ru ${GPT_OSS}`]);
+    expect(waitCutoff(at(10, 1), 10)).toBe(toStoredTime(at(1, 1)));
+    expect(waitCutoff(at(10, 1), 0)).toBe(toStoredTime(at(10, 1)));
+  });
+
+  it("never holds a retry that is due: it has waited already", async () => {
+    await only("uk");
+    await insertNews("a", hoursAgo(1));
+    // The first answer drops the year: a retry in 10 minutes.
+    const groq = fakeGroq({ [QWEN]: [answer("uk", { headline: "Уряд Німеччини схвалив проєкт бюджету" }), answer("uk")] });
+    const start = new Date();
+    await runTranslator(waits("0"), { maxTranslations: 1, now: start, fetch: groq.fetch });
+    expect(await translation("a", "uk")).toMatchObject({ state: "retrying", attempts: 1 });
+
+    // Queued 11 minutes ago, under a wait of 30: only the retry makes it go.
+    const results = await runTranslator(waits("30"), { maxTranslations: 1, now: later(start, 11), fetch: groq.fetch });
+
+    expect(outcome(results)).toEqual([`a uk ${QWEN}`]);
+  });
+
+  it("with one story a call, never waits", async () => {
+    await insertNews("a", hoursAgo(1));
+    const groq = fakeGroq({ [QWEN]: [answer("uk")], [GPT_OSS]: [answer("ru")] });
+
+    const results = await runTranslator({ ...waits(), TRANSLATION_STORIES_PER_CALL: "1" }, { maxTranslations: 2, fetch: groq.fetch });
+
+    expect(outcome(results)).toEqual([`a uk ${QWEN}`, `a ru ${GPT_OSS}`]);
   });
 });

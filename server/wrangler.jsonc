@@ -40,7 +40,7 @@
   // The translator's switch (#46): news summaries per AI call, "2" or "1" (one
   // at a time, as before 5 Dec 2026). storiesPerCall in src/translator.
   // PUSH_RECEIVED_COUNT: "on" counts the notifications received, "off" does not.
-  "vars": { "TRANSLATION_STORIES_PER_CALL": "2", "PUSH_RECEIVED_COUNT": "on" },
+  "vars": { "TRANSLATION_STORIES_PER_CALL": "2", "TRANSLATION_BATCH_WAIT_MINUTES": "10", "PUSH_RECEIVED_COUNT": "on" },
   // Workers Caching (#121): Cloudflare's cache in front of the Worker keeps what the API
   // marks with Cache-Control (LIST_CACHE and ARTICLE_CACHE in src/api/index.ts).
   "cache": { "enabled": true }
