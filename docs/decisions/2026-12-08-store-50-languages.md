@@ -12,4 +12,4 @@ The store texts stay general, with no talk of sources (Roman, 4 Nov).
 
 **Measure.** The admin page's Downloads tab: first-time downloads, page views and impressions by day and source. Before: 9 downloads, 16 page views and 191 impressions from 16 Nov to 6 Dec.
 
-**Status.** Agreed (Yurii, 8 Dec 2026). Submitted to Apple with 1.0.2 (build 68) on 8 Dec 2026, waiting for review. The 7 headers of 1.0.1 show on the public page since 8 Dec (checked: US, UK, Spain, Ukraine). Once Apple approves 1.0.2, the 50 new headers and 50 search pictures are placed, one per language: until then they are not seen.
+**Status.** Done. Agreed (Yurii, 8 Dec 2026); 1.0.2 (build 68) submitted on 8 Dec and released by Apple on 9 Dec 2026 (07:54 UTC). The 50 new headers and 50 search pictures were placed on 10 Dec, one of each per language (read back in App Store Connect: 100 placements, all active).
