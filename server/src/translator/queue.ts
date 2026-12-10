@@ -170,7 +170,14 @@ export const CLAIM_WINDOW = 4;
  * (nth), the first ?6 of each language numbered in that order (turn), and the
  * rows to skip or claim (q). (Three parts of a compound SELECT, whatever the
  * number of languages: D1 allows at most 5.)
- * Binds: ?1 now (the claim), ?2 the feed's start, ?3 limit, ?4 the languages, ?5 rows read per language, ?6 claims per language.
+ * The wait for a pair (#46, 10 Dec 2026): a language's rows are claimed only
+ * when it has ?6 of them in the feed, or its oldest was queued at ?7 or
+ * before (TRANSLATION_BATCH_WAIT_MINUTES ago), or one is a due retry (it has
+ * waited already). Otherwise they wait, unchanged, for the next run, so a lone
+ * new article waits up to that long for a second one to share its AI call:
+ * Groq's free plan counts requests (100 a day per model from 14 Dec 2026). With
+ * ?7 = now, or ?6 = 1, nothing waits, as before. A row to skip never waits.
+ * Binds: ?1 now (the claim), ?2 the feed's start, ?3 limit, ?4 the languages, ?5 rows read per language, ?6 claims per language, ?7 claim a lone row queued at this time or before.
  */
 const OPEN = `EXISTS (SELECT 1 FROM translation_langs s WHERE s.lang = l.value AND s.enabled = 1 AND (s.paused = 0 OR s.${AUTO_PAUSED}))`;
 export const CLAIM = `UPDATE article_translations AS t
@@ -182,11 +189,14 @@ export const CLAIM = `UPDATE article_translations AS t
       last_error = CASE WHEN c.why = '' THEN t.last_error ELSE c.why END
   FROM (SELECT q.article_id, q.lang, q.why
         FROM (SELECT o.*,
-                     CASE WHEN o.why = '' AND o.nth <= ?6
-                          THEN ROW_NUMBER() OVER (PARTITION BY o.why = '' AND o.nth <= ?6 ORDER BY o.released, o.attempts_source, o.article_id, o.rank) END AS turn
+                     CASE WHEN o.why = '' AND o.nth <= ?6 AND o.due
+                          THEN ROW_NUMBER() OVER (PARTITION BY o.why = '' AND o.nth <= ?6 AND o.due ORDER BY o.released, o.attempts_source, o.article_id, o.rank) END AS turn
               FROM (SELECT p.*,
-                           ROW_NUMBER() OVER (PARTITION BY p.lang, p.why = '' ORDER BY p.released, p.attempts_source, p.article_id) AS nth
-                    FROM (SELECT w.article_id, w.lang, w.attempts_source, w.rank,
+                           ROW_NUMBER() OVER (PARTITION BY p.lang, p.why = '' ORDER BY p.released, p.attempts_source, p.article_id) AS nth,
+                           COUNT(*) OVER (PARTITION BY p.lang, p.why = '') >= ?6
+                             OR MIN(COALESCE(p.queued_at, '')) OVER (PARTITION BY p.lang, p.why = '') <= ?7
+                             OR MAX(p.state = 'retrying') OVER (PARTITION BY p.lang, p.why = '') AS due
+                    FROM (SELECT w.article_id, w.lang, w.attempts_source, w.rank, w.queued_at, w.state,
                                  COALESCE((SELECT CASE WHEN a.is_news IS NOT 1 THEN 'the article is hidden'
                                                        WHEN a.published_at < ?2 THEN 'the article is older than 7 days'
                                                        WHEN a.summarized_at IS NOT w.attempts_source OR a.headline IS NULL
@@ -194,14 +204,14 @@ export const CLAIM = `UPDATE article_translations AS t
                                                        ELSE '' END
                                            FROM articles a WHERE a.id = w.article_id), 'the article is gone') AS why,
                                  COALESCE((SELECT a.feed_seq IS NOT NULL FROM articles a WHERE a.id = w.article_id), 1) AS released
-                          FROM (SELECT r.article_id, r.lang, r.attempts_source, l.key AS rank
+                          FROM (SELECT r.article_id, r.lang, r.attempts_source, l.key AS rank, r.queued_at, r.state
                                 FROM json_each(?4) l, article_translations r
                                 WHERE ${OPEN}
                                   AND r.rowid IN (SELECT x.rowid FROM article_translations x INDEXED BY article_translations_ready
                                                   WHERE x.lang = l.value AND x.state IN ('queued', 'updating')
                                                   ORDER BY x.attempts_source, x.article_id LIMIT ?5)
                                 UNION
-                                SELECT r.article_id, r.lang, r.attempts_source, l.key AS rank
+                                SELECT r.article_id, r.lang, r.attempts_source, l.key AS rank, r.queued_at, r.state
                                 FROM json_each(?4) l, article_translations r
                                 WHERE ${OPEN}
                                   AND r.rowid IN (SELECT x.rowid FROM articles u INDEXED BY articles_unreleased
@@ -209,7 +219,7 @@ export const CLAIM = `UPDATE article_translations AS t
                                                   WHERE u.is_news = 1 AND u.feed_seq IS NULL AND x.state IN ('queued', 'updating')
                                                   ORDER BY u.summarized_at, u.id LIMIT ?5)
                                 UNION
-                                SELECT r.article_id, r.lang, r.attempts_source, l.key AS rank
+                                SELECT r.article_id, r.lang, r.attempts_source, l.key AS rank, r.queued_at, r.state
                                 FROM json_each(?4) l, article_translations r
                                 WHERE ${OPEN}
                                   AND r.rowid IN (SELECT x.rowid FROM article_translations x INDEXED BY article_translations_retry

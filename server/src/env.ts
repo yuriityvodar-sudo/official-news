@@ -22,6 +22,13 @@ export interface Env {
    */
   TRANSLATION_STORIES_PER_CALL?: string;
   /**
+   * Minutes a lone new article waits for a second one to share its translation
+   * call (#46): "10" (wrangler.jsonc, since 10 Dec 2026), the switch of
+   * batchWaitMinutes in src/translator. "0", missing or not a whole number: no
+   * wait. At most 30. Not a secret.
+   */
+  TRANSLATION_BATCH_WAIT_MINUTES?: string;
+  /**
    * The Google service account that sends push notifications (#62): the whole
    * JSON key file of `fcm-sender` (client_email, private_key, project_id), whose
    * only role is Firebase Cloud Messaging API Admin. A Worker secret, never in

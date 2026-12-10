@@ -4,7 +4,7 @@
 import { env as workers } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import type { AdminEnv } from "../src/admin/env";
-import { dailyReport, kyivDate, translatorCalls, windowDates } from "../src/admin/report";
+import { dailyReport, kyivDate, translationWait, translatorCalls, windowDates } from "../src/admin/report";
 
 describe("the report's days", () => {
   it("end yesterday in Kyiv, also just after midnight there", () => {
@@ -147,9 +147,35 @@ describe("the translator's calls in the report (#46)", () => {
         workers.DB.prepare("INSERT INTO translator_calls (day, model, calls, stories, limited, remaining) VALUES (?, ?, ?, ?, ?, ?)").bind(...r),
       ),
     );
+    await workers.DB.prepare("UPDATE translator_calls SET min_remaining = 12, limit_requests = 100 WHERE day = '2026-12-04'").run();
     expect(await translatorCalls(workers, new Date("2026-12-05T10:00:00Z"))).toEqual([
-      { label: "2026-12-05 gpt-oss-120b", values: [30, 59, 2, -1] },
-      { label: "2026-12-04 qwen3.8-27b", values: [40, 80, 0, 60] },
+      { label: "2026-12-05 gpt-oss-120b", values: [30, 59, 2, -1, -1] },
+      { label: "2026-12-04 qwen3.8-27b", values: [40, 80, 0, 12, 100] },
+    ]);
+  });
+
+  it("gives the minutes from English summary to the feed, per day: half and 9 in 10 within", async () => {
+    // Minutes from summary to release on 11 Dec: 1 to 10; on 10 Dec: 4; and one summarized again after its release.
+    const rows: [string, string, string][] = [
+      ...Array.from({ length: 10 }, (_, i): [string, string, string] => [`d11-${i}`, "2026-12-11T08:00:00Z", `2026-12-11T08:${String(i + 1).padStart(2, "0")}:00Z`]),
+      ["d10", "2026-12-10T08:00:00Z", "2026-12-10T08:04:00Z"],
+      ["again", "2026-12-10T09:30:00Z", "2026-12-10T09:00:00Z"],
+      ["old", "2026-12-01T08:00:00Z", "2026-12-01T08:02:00Z"],
+    ];
+    // Only these articles are news (the seed's are hidden).
+    await workers.DB.prepare("UPDATE articles SET is_news = 0").run();
+    await workers.DB.batch(
+      rows.map(([id, summarized, added], i) =>
+        workers.DB.prepare(
+          `INSERT INTO articles (id, source_id, url, original_title, published_at, fetched_at, headline, short_summary, summary,
+                                 is_news, summarized_at, feed_seq, added_at)
+           VALUES (?1, 'de-federal-government', ?2, 'T', ?3, ?3, 'H', 'S', 'B', 1, ?3, ?4, ?5)`,
+        ).bind(id, `https://example.gov/wait-${id}`, summarized, 900_000 + i, added),
+      ),
+    );
+    expect(await translationWait(workers, new Date("2026-12-11T10:00:00Z"))).toEqual([
+      { label: "2026-12-11", values: [10, 5, 9] },
+      { label: "2026-12-10", values: [1, 4, 4] },
     ]);
   });
 });

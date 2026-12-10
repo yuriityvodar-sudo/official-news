@@ -14,6 +14,8 @@ export default defineConfig(async () => {
   const crons = config.triggers.crons ?? [];
   // The translator's switch as deployed; the tests run one story a call unless they set 2 (test/translator.test.ts).
   const storiesPerCall = String(config.vars.TRANSLATION_STORIES_PER_CALL ?? "");
+  // And its wait for a pair: the tests wait for none unless they set it.
+  const batchWait = String(config.vars.TRANSLATION_BATCH_WAIT_MINUTES ?? "");
   // The countries of docs/sources.csv, so a test can check that the API has a name for each one.
   const sourceCountries = [...new Set(parseCsv(readFileSync(csvPath, "utf8")).slice(1).map((row: string[]) => row[1]))];
   return {
@@ -29,6 +31,8 @@ export default defineConfig(async () => {
             TEST_SOURCE_COUNTRIES: sourceCountries,
             TEST_STORIES_PER_CALL: storiesPerCall,
             TRANSLATION_STORIES_PER_CALL: "1",
+            TEST_BATCH_WAIT_MINUTES: batchWait,
+            TRANSLATION_BATCH_WAIT_MINUTES: "0",
           },
         },
       }),

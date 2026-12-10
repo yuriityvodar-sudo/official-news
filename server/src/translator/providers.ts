@@ -23,6 +23,8 @@ export class ProviderDown extends Error {
 export interface Limits {
   /** The provider's requests left after this one. */
   remaining?: number;
+  /** The provider's requests a day for this model (Groq's `x-ratelimit-limit-requests`). */
+  limit?: number;
   /** It refused with a rate limit (HTTP 429). */
   limited?: boolean;
 }
@@ -34,7 +36,15 @@ export interface Answer {
 }
 
 /** The provider answered, but not with something we can store. Counts as a failed attempt. */
-export class UnusableAnswer extends Error {}
+export class UnusableAnswer extends Error {
+  constructor(
+    message: string,
+    /** What the provider said about its limits with that answer, so the call's count keeps it (Groq). */
+    readonly limits: Limits = {},
+  ) {
+    super(message);
+  }
+}
 
 export type Messages = { role: "system" | "user"; content: string }[];
 
@@ -119,20 +129,26 @@ function groq(model: string, key: string, fetch: typeof globalThis.fetch): Provi
         throw new ProviderDown(`request failed: ${errorText(error)}`);
       }
       const left = Number.parseInt(response.headers.get("x-ratelimit-remaining-requests") ?? "", 10);
+      const limit = Number.parseInt(response.headers.get("x-ratelimit-limit-requests") ?? "", 10);
       const limits: Limits = {
         ...(Number.isFinite(left) ? { remaining: left } : {}),
+        ...(Number.isFinite(limit) ? { limit } : {}),
         ...(response.status === 429 ? { limited: true } : {}),
       };
       const body = (await response.json().catch(() => null)) as ChatAnswer | null;
       if (!response.ok) {
         const code = body?.error?.code;
         // Groq checks JSON mode itself and answers 400 when the model's text is not JSON.
-        if (response.status === 400 && code === "json_validate_failed") throw new UnusableAnswer("the answer is not valid JSON");
+        if (response.status === 400 && code === "json_validate_failed") throw new UnusableAnswer("the answer is not valid JSON", limits);
         // 429 (rate limit or the day's free requests used up), 5xx, and also a bad key or model: none is the article's fault.
         throw new ProviderDown(`HTTP ${response.status}${code ? ` ${code}` : ""}`, limits);
       }
       if (!body) throw new ProviderDown("the response is not JSON", limits);
-      return { content: content(body), limits };
+      try {
+        return { content: content(body), limits };
+      } catch (error) {
+        throw error instanceof UnusableAnswer ? new UnusableAnswer(error.message, limits) : error;
+      }
     },
   };
 }

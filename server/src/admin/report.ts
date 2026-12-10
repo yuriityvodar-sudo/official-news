@@ -133,11 +133,11 @@ function table(title: string, b: Block | null, lines: Line[], note = ""): string
 
 const ratio = (a: number, b: number) => (b ? (100 * a) / b : 0);
 
-/** A ranked list of a few rows. */
-function list(title: string, rows: { label: string; values: number[] }[], columns: string[]): string {
+/** A ranked list of a few rows; `digits` gives a column's decimals (none by default). */
+function list(title: string, rows: { label: string; values: number[] }[], columns: string[], digits: number[] = []): string {
   if (!rows.length) return `<section><h2>${esc(title)}</h2><p class="muted">No data yet.</p></section>`;
   return `<section><h2>${esc(title)}</h2><table><thead><tr><th></th>${columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows
-    .map((r) => `<tr><td>${esc(r.label || "(not set)")}</td>${r.values.map((v) => `<td class="n">${num(v)}</td>`).join("")}</tr>`)
+    .map((r) => `<tr><td>${esc(r.label || "(not set)")}</td>${r.values.map((v, i) => `<td class="n">${num(v, digits[i])}</td>`).join("")}</tr>`)
     .join("")}</tbody></table></section>`;
 }
 
@@ -188,7 +188,7 @@ export async function dailyReport(env: AdminEnv, fetcher: typeof fetch = fetch, 
   const failure = (error: unknown) => ({ days: nothing(), error: String(error instanceof Error ? error.message : error) });
   // One sign-in first, then every source side by side: the page waits for the slowest, not for their sum.
   await accessToken(env, fetcher);
-  const [ga, storeA, storeB, byDate, queries, pages, more, live, lastWeekQueries, [appA, appB], { status: apple, store: appleStore }, cf, pushes, calls] = await Promise.all([
+  const [ga, storeA, storeB, byDate, queries, pages, more, live, lastWeekQueries, [appA, appB], { status: apple, store: appleStore }, cf, pushes, calls, wait] = await Promise.all([
     batch(env, [web[0], web[1], clicks[0], clicks[1], sources], fetcher),
     // The build is a custom dimension: Google refuses it until it has data, so apart.
     single(env, store[0], fetcher),
@@ -208,6 +208,7 @@ export async function dailyReport(env: AdminEnv, fetcher: typeof fetch = fetch, 
     // Notifications received on phones, the last 7 UTC days (#359): anonymous counts from the API.
     pushReceivedDays(env, dates.week.now.start, fetcher).then((days) => ({ days, error: null as string | null }), failure),
     translatorCalls(env, now, notWhole),
+    translationWait(env, now, notWhole),
   ]);
   if (apple.error || apple.left) notWhole();
   const stored = appleDays(appleStore, dates.month.before.start, dates.day.now.end);
@@ -316,23 +317,35 @@ ${list("Landing pages, last 7 days", (more?.[4].rows ?? []).map((r) => ({ label:
 ${list("Devices, last 7 days", (more?.[3].rows ?? []).map((r) => ({ label: r.key[0], values: r.values })), ["Visitors"])}
 ${pushes.error ? `<section><h2>Notifications received</h2><p class="muted">${esc(pushes.error)}</p></section>` : list("Notifications received (phones, UTC days)", pushRows, ["All", "Android", "iPhone"])}
 ${list("Visitors by hour yesterday (Analytics' time zone)", hours.map((r) => ({ label: `${r.key[0]}:00`, values: r.values })), ["Visitors"])}
-${list("Translation AI calls, last 7 days (UTC)", calls, ["Calls", "Stories", "Refused", "Left"])}
+${list("Translation AI calls, last 7 days (UTC)", calls, ["Calls", "Stories", "Refused", "Fewest left", "Limit"])}
+${list("Minutes from English summary to the feed, last 7 days (UTC)", wait, ["News", "Half within", "9 in 10 within"], [0, 1, 1])}
 </div>
-<p class="note">Translation calls: each Groq model's calls a day, the news summaries in them (two a call since 5 Dec 2026; one before), those Groq refused for its limit, and its requests left after the day's last call (Groq's free plan: 100 a day per model from 14 Dec 2026).</p>`;
+<p class="note">Translation calls: each Groq model's calls a day, the news summaries in them (two a call since 5 Dec 2026; one before; a lone article waits up to 10 minutes for a second one since 10 Dec 2026), those Groq refused for its limit, the fewest requests it said were left that day, and its requests a day (Groq's free plan: 100 a day per model from 14 Dec 2026). Minutes to the feed: from an article's English summary to its release in every language at once.</p>`;
 }
 
 /**
  * The translator's calls per UTC day and model, the last 7 days, newest first
- * (`translator_calls`, migration 0034, #46). "Left" is -1 when the provider did
- * not say. Empty when the table cannot be read.
+ * (`translator_calls`, migrations 0034 and 0035, #46): calls, stories,
+ * refused, the fewest requests left that day (the day's last word on days
+ * before 10 Dec 2026), and the requests a day; -1 when the provider did not
+ * say. Empty when the table cannot be read.
  */
 export async function translatorCalls(env: Pick<AdminEnv, "DB">, now: Date, notWhole: () => void = () => {}): Promise<{ label: string; values: number[] }[]> {
   const from = new Date(now.getTime() - 6 * DAY_MS).toISOString().slice(0, 10);
   const rows = await env.DB.prepare(
-    "SELECT day, model, calls, stories, limited, remaining FROM translator_calls WHERE day >= ? ORDER BY day DESC, model",
+    "SELECT day, model, calls, stories, limited, remaining, min_remaining, limit_requests FROM translator_calls WHERE day >= ? ORDER BY day DESC, model",
   )
     .bind(from)
-    .all<{ day: string; model: string; calls: number; stories: number; limited: number; remaining: number | null }>()
+    .all<{
+      day: string;
+      model: string;
+      calls: number;
+      stories: number;
+      limited: number;
+      remaining: number | null;
+      min_remaining: number | null;
+      limit_requests: number | null;
+    }>()
     .then((r) => r.results)
     .catch(() => {
       notWhole();
@@ -340,6 +353,39 @@ export async function translatorCalls(env: Pick<AdminEnv, "DB">, now: Date, notW
     });
   return rows.map((r) => ({
     label: `${r.day} ${r.model.replace(/^groq:(?:openai\/|qwen\/)?/, "")}`,
-    values: [r.calls, r.stories, r.limited, r.remaining ?? -1],
+    values: [r.calls, r.stories, r.limited, r.min_remaining ?? r.remaining ?? -1, r.limit_requests ?? -1],
   }));
+}
+
+/**
+ * How long news took from its English summary to the feed (released in
+ * English and every language at once, release.ts), per UTC day of release,
+ * the last 7 days, newest first: the articles, and the minutes within which
+ * half and 9 in 10 of them came (#46: the wait for a pair, 10 Dec 2026, should
+ * add about 2 minutes to the half and at most about 10). An article whose
+ * English was summarized again after its release is left out. Empty when it
+ * cannot be read.
+ */
+export async function translationWait(env: Pick<AdminEnv, "DB">, now: Date, notWhole: () => void = () => {}): Promise<{ label: string; values: number[] }[]> {
+  const from = new Date(now.getTime() - 6 * DAY_MS).toISOString().slice(0, 10);
+  const rows = await env.DB.prepare(
+    `SELECT substr(added_at, 1, 10) AS day, (julianday(added_at) - julianday(summarized_at)) * 1440 AS minutes
+     FROM articles WHERE feed_seq IS NOT NULL AND added_at >= ? AND is_news = 1 AND summarized_at IS NOT NULL AND added_at >= summarized_at`,
+  )
+    .bind(from)
+    .all<{ day: string; minutes: number }>()
+    .then((r) => r.results)
+    .catch(() => {
+      notWhole();
+      return [];
+    });
+  const days = new Map<string, number[]>();
+  for (const r of rows) days.set(r.day, [...(days.get(r.day) ?? []), r.minutes]);
+  const within = (sorted: number[], share: number) => Math.round(sorted[Math.max(0, Math.ceil(sorted.length * share) - 1)] * 10) / 10;
+  return [...days]
+    .sort(([a], [b]) => b.localeCompare(a))
+    .map(([day, minutes]) => {
+      const sorted = minutes.sort((a, b) => a - b);
+      return { label: day, values: [sorted.length, within(sorted, 0.5), within(sorted, 0.9)] };
+    });
 }
