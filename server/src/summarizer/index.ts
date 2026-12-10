@@ -145,19 +145,21 @@ export async function runSummarizer(
   summarize: Summarize = workersAi(env),
 ): Promise<SummaryResult[]> {
   const now = new Date();
-  // Claim before calling the model, in one statement (as the fetcher claims its sources).
+  // Claim before calling the model, in one statement (as the fetcher claims its sources). From the
+  // queue's own index (#379), so the articles that used up their tries are not read every run:
+  // MAX_ATTEMPTS is written out, as SQLite uses a partial index only for a query stating its condition.
   const { results: claimed } = await env.DB.prepare(
     `UPDATE articles SET summary_claimed_at = ?1
      WHERE id IN (
-       SELECT id FROM articles
-       WHERE summarized_at IS NULL AND summary_attempts < ?2
-         AND (summary_claimed_at IS NULL OR summary_claimed_at < ?3)
+       SELECT id FROM articles INDEXED BY articles_summary_queue
+       WHERE summarized_at IS NULL AND summary_attempts < ${MAX_ATTEMPTS}
+         AND (summary_claimed_at IS NULL OR summary_claimed_at < ?2)
        ORDER BY fetched_at DESC, id DESC
-       LIMIT ?4
+       LIMIT ?3
      )
      RETURNING id`,
   )
-    .bind(toStoredTime(now), MAX_ATTEMPTS, toStoredTime(new Date(now.getTime() - CLAIM_MINUTES * 60_000)), options.maxArticles)
+    .bind(toStoredTime(now), toStoredTime(new Date(now.getTime() - CLAIM_MINUTES * 60_000)), options.maxArticles)
     .all<{ id: string }>();
   if (!claimed.length) return [];
 

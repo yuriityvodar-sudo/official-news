@@ -4,6 +4,7 @@ import { CLAIM_MINUTES, MAX_ATTEMPTS, MODEL, runSummarizer, type Summarize } fro
 import { runTranslator } from "../src/translator";
 import { type ArticleInput, eventPrompt, headlineKind, publishedDate, storyPrompt, systemPrompt, typographicQuotes, userMessage } from "../src/summarizer/prompt";
 import { LIMITS, clipped, overLimits, toSummary } from "../src/summarizer/schema";
+import { d1Rows } from "./helpers";
 
 const now = () => `${new Date().toISOString().slice(0, 19)}Z`;
 
@@ -350,6 +351,22 @@ describe("runSummarizer", () => {
       "EXPLAIN QUERY PLAN SELECT COALESCE(MAX(feed_seq), 0) + 1 FROM articles WHERE feed_seq IS NOT NULL",
     ).all<{ detail: string }>();
     expect(results.map((r) => r.detail).join(" ")).toContain("articles_feed_seq");
+  });
+
+  it("claims from the queue's own index: the articles that used up their tries are not read every run (#379)", async () => {
+    // The index's condition says MAX_ATTEMPTS as a number, and the claim writes it out to match.
+    const index = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'articles_summary_queue'").first<{ sql: string }>();
+    expect(index?.sql).toContain(`summary_attempts < ${MAX_ATTEMPTS}`);
+    // Nothing to claim (the seed's articles are summarized here): the claim is the run's only statement.
+    await env.DB.prepare("UPDATE articles SET summarized_at = ? WHERE summarized_at IS NULL").bind(now()).run();
+    const model = fakeModel();
+    const before = await d1Rows(() => runSummarizer(env, { maxArticles: 5 }, model.summarize));
+    for (let i = 0; i < 30; i++) await insertUnsummarized(`given-up-${i}`, now());
+    await env.DB.prepare("UPDATE articles SET summary_attempts = ? WHERE id LIKE 'given-up-%'").bind(MAX_ATTEMPTS).run();
+    // Still nothing to claim, and the 30 given up add no row read: they added all 30 before #379.
+    const after = await d1Rows(() => runSummarizer(env, { maxArticles: 5 }, model.summarize));
+    expect(model.calls).toEqual([]);
+    expect(after.read).toBe(before.read);
   });
 
   it("keeps an article's feed_seq and added_at when it is summarized again", async () => {

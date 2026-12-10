@@ -839,6 +839,20 @@ function isDue(source: SourceRow, now: Date): boolean {
   return isFullCheck(source, now) || (Math.floor(now.getTime() / 60_000) + spread(source.id)) % every === 0;
 }
 
+/**
+ * The order of a run's checks: never checked first, then the one checked longest
+ * ago, then by id, as SQL's `ORDER BY last_checked_at IS NOT NULL, last_checked_at, id`
+ * (the times and ids are ASCII, so JavaScript compares them as SQLite does).
+ */
+function oldestCheckFirst(a: SourceRow, b: SourceRow): number {
+  if (a.last_checked_at !== b.last_checked_at) {
+    if (a.last_checked_at === null) return -1;
+    if (b.last_checked_at === null) return 1;
+    return a.last_checked_at < b.last_checked_at ? -1 : 1;
+  }
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
 /** A number of the source's own, so that sources checked equally often fall on different minutes. */
 function spread(id: string): number {
   let n = 0;
@@ -902,23 +916,23 @@ export async function runFetcher(env: Env, options: FetcherOptions = {}): Promis
   const started = Date.now();
   const now = options.now ?? new Date();
   const failedBefore = toStoredTime(new Date(now.getTime() - LIMITS.failedCheckMinutes * 60_000));
+  // Not sorted by SQLite: D1 counts every row an ORDER BY sorts a second time, which doubled these
+  // two every-minute reads (#379). The Worker sorts them in the same order (oldestCheckFirst).
   const [{ results: listed }, { results: outlets }] = await env.DB.batch<SourceRow>([
     env.DB.prepare(
       `SELECT id, country, name, kind, url, config, language, last_checked_at, list_etag, list_last_modified, list_hash, failed_checks
        FROM sources
        WHERE status != 'blocked' AND (config IS NULL OR json_extract(config, '$.seed') IS NOT 1)
-         AND (failed_checks = 0 OR last_checked_at IS NULL OR last_checked_at <= ?1)
-       ORDER BY last_checked_at IS NOT NULL, last_checked_at, id`,
+         AND (failed_checks = 0 OR last_checked_at IS NULL OR last_checked_at <= ?1)`,
     ).bind(failedBefore),
-    // The news outlets (#230) come after the sources, so a run at LIMITS.callsPerRun leaves out outlets only.
     env.DB.prepare(
       `SELECT id, country, name, 'rss' AS kind, url, site, config, language, last_checked_at, list_etag, list_last_modified, list_hash, failed_checks
        FROM outlets
-       WHERE status != 'blocked' AND (failed_checks = 0 OR last_checked_at IS NULL OR last_checked_at <= ?1)
-       ORDER BY last_checked_at IS NOT NULL, last_checked_at, id`,
+       WHERE status != 'blocked' AND (failed_checks = 0 OR last_checked_at IS NULL OR last_checked_at <= ?1)`,
     ).bind(failedBefore),
   ]);
-  const due = [...listed, ...outlets].filter((source) => isDue(source, now));
+  // The news outlets (#230) come after the sources, so a run at LIMITS.callsPerRun leaves out outlets only.
+  const due = [...listed.sort(oldestCheckFirst), ...outlets.sort(oldestCheckFirst)].filter((source) => isDue(source, now));
   const sources = due.slice(0, options.call ? LIMITS.callsPerRun : 1);
   if (!options.call && due.length > 1) {
     console.warn(JSON.stringify({ message: "fetcher without SourceChecker: one source a run", sourceId: sources[0].id, waiting: due.length - 1 }));
