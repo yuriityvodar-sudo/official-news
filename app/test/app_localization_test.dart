@@ -497,7 +497,7 @@ void main() {
       ]) {
         expect(find.text(word), findsOneWidget, reason: word);
       }
-      expect(find.textContaining('Версія 1.0.2'), findsOneWidget);
+      expect(find.textContaining('Версія 1.0.3'), findsOneWidget);
 
       await tester.pageBack();
       await tester.pumpAndSettle();
