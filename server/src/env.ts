@@ -89,4 +89,11 @@ export interface Env {
   PUSH_RECEIVED?: AnalyticsEngineDataset;
   /** The switch of that count: "on" counts, anything else does not (wrangler.jsonc). */
   PUSH_RECEIVED_COUNT?: string;
+  /**
+   * A "1" on the app's icon on iPhone with each breaking-news notification
+   * (#153; the app clears it when it opens): "on" sends it, anything else
+   * does not. "off" in wrangler.jsonc until the app version that clears it is
+   * live: an older one would keep the 1 on its icon for good.
+   */
+  PUSH_BADGE?: string;
 }

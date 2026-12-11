@@ -379,6 +379,7 @@ export async function runPush(env: Env, options: PushOptions = {}): Promise<Push
         subtitle: pick.subtitle,
         body: pick.body,
         data: { articleId: pick.articleId, lang: pick.lang },
+        ...(env.PUSH_BADGE === "on" ? { badge: 1 } : {}),
       },
       fetch,
     );

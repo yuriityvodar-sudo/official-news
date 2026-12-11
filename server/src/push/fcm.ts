@@ -209,6 +209,11 @@ export interface PushMessage {
   subtitle?: string;
   body: string;
   data: Record<string, string>;
+  /**
+   * The number on the app's icon on iPhone (#153): 1 with each breaking-news
+   * notification, cleared when the app opens (PUSH_BADGE); none when missing.
+   */
+  badge?: number;
 }
 
 /**
@@ -243,9 +248,11 @@ export const fcmBody = (message: PushMessage) => ({
     data: message.data,
     apns: {
       payload: {
-        aps: message.subtitle
-          ? { alert: { title: message.title, subtitle: message.subtitle, body: message.body }, sound: "default" }
-          : { sound: "default" },
+        aps: {
+          ...(message.subtitle ? { alert: { title: message.title, subtitle: message.subtitle, body: message.body } } : {}),
+          sound: "default",
+          ...(message.badge !== undefined ? { badge: message.badge } : {}),
+        },
       },
     },
   },

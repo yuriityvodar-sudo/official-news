@@ -1,6 +1,7 @@
 import Flutter
 import SwiftUI
 import UIKit
+import UserNotifications
 import firebase_messaging
 
 @main
@@ -33,6 +34,21 @@ import firebase_messaging
     // The Garnet and Seal looks' pills in Liquid Glass (#166).
     if let pills = engineBridge.pluginRegistry.registrar(forPlugin: "official_news/pills") {
       pills.register(PillsViewFactory(messenger: pills.messenger()), withId: "official_news/pills")
+    }
+    // The "1" on the app's icon (#153): cleared when the app comes to the
+    // front (push.dart), saying what it was, so an open it brought is counted.
+    if let badge = engineBridge.pluginRegistry.registrar(forPlugin: "official_news/badge") {
+      FlutterMethodChannel(name: "official_news/badge", binaryMessenger: badge.messenger())
+        .setMethodCallHandler { call, result in
+          guard call.method == "clear" else { return result(FlutterMethodNotImplemented) }
+          let shown = UIApplication.shared.applicationIconBadgeNumber
+          if #available(iOS 16, *) {
+            UNUserNotificationCenter.current().setBadgeCount(0)
+          } else {
+            UIApplication.shared.applicationIconBadgeNumber = 0
+          }
+          result(shown)
+        }
     }
     // The phone's Region setting, for For you (#170).
     if let region = engineBridge.pluginRegistry.registrar(forPlugin: "official_news/region") {

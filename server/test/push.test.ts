@@ -107,7 +107,7 @@ interface Sent {
       topic: string;
       notification: { title: string; body: string };
       data: { articleId: string; lang: string };
-      apns: { payload: { aps: { sound: string; alert?: { title: string; subtitle: string; body: string } } } };
+      apns: { payload: { aps: { sound: string; badge?: number; alert?: { title: string; subtitle: string; body: string } } } };
     };
   };
   /** Whether push_log held the claim (no message id, no error) when the request was made. */
@@ -151,7 +151,7 @@ function fakeGoogle({ fcm = [] as Reply[], token = [] as Reply[] } = {}) {
 }
 
 type Google = ReturnType<typeof fakeGoogle>;
-const push = (now: Date, google: Google, e = pushEnv()) => runPush(e, { now, fetch: google.fetch });
+const push = (now: Date, google: Google, e: ReturnType<typeof pushEnv> = { ...pushEnv(), PUSH_BADGE: "on" }) => runPush(e, { now, fetch: google.fetch });
 /** What a run sent, as "lang article sent" (or "lang article failed: why"). */
 const sent = (run: Awaited<ReturnType<typeof runPush>>) =>
   run.pushes.map((p) => `${p.lang} ${p.articleId} ${p.ok ? "sent" : `failed: ${p.error}`}`);
@@ -178,7 +178,8 @@ describe("push notifications", () => {
             notification: { title: "Headline a1", body: "Short summary of a1." },
             data: { articleId: "a1", lang: "en" },
             // On iOS a line under the title: the source's country (#157); importance 4, so no "Breaking".
-            apns: { payload: { aps: { alert: { title: "Headline a1", subtitle: "🇩🇪 Germany", body: "Short summary of a1." }, sound: "default" } } },
+            // And a "1" on the app's icon (#153, PUSH_BADGE).
+            apns: { payload: { aps: { alert: { title: "Headline a1", subtitle: "🇩🇪 Germany", body: "Short summary of a1." }, sound: "default", badge: 1 } } },
           },
         },
         // Written to push_log before the request, so a run cut off never sends it again.
@@ -191,6 +192,19 @@ describe("push notifications", () => {
     const lines = log.mock.calls.map((c) => JSON.parse(String(c[0])));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ message: "push run", pushes: run.pushes, skipped: { uk: "language off", ru: "language off", es: "language off", de: "language off" } });
+  });
+
+  it("puts a 1 on the app's icon only while PUSH_BADGE is on (deployed off until the app that clears it is live)", async () => {
+    expect(env.PUSH_BADGE).toBe("off");
+    await decision("a1", 4, london(10, 30));
+    const google = fakeGoogle();
+    quiet();
+    await push(london(11), google, { ...pushEnv(), PUSH_BADGE: "off" });
+
+    expect(google.messages[0].body.message.apns.payload.aps).toEqual({
+      alert: { title: "Headline a1", subtitle: "🇩🇪 Germany", body: "Short summary of a1." },
+      sound: "default",
+    });
   });
 
   it("gets its access token with a JWT signed by the service account's key, for FCM only", async () => {

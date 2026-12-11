@@ -187,6 +187,13 @@ class Analytics {
   Future<void> pushOpened({required String articleId, required String lang}) =>
       _event('push_open', {'article_id': articleId, 'lang': lang});
 
+  /// A visit to the app that began while its icon showed the "1" of a
+  /// notification (#153, iPhone), sent when the visit ends: [via] `icon` when
+  /// the reader came back by the icon or the app switcher (what the badge is
+  /// for), `tap` when a notification was tapped during it.
+  Future<void> badgeOpen({required String via}) =>
+      _event('badge_open', {'via': via});
+
   /// Whether this phone gets notifications, on its later events: `on`, `off`
   /// or `not_asked`, so returns can be compared with and without them.
   Future<void> pushState(String state) => _user('notifications', state);

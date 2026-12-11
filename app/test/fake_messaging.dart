@@ -74,4 +74,16 @@ class FakeMessaging implements Messaging {
 
   @override
   Future<String?> token() async => fcmToken;
+
+  /// The number on the app's icon; [clearBadge] sets it to 0.
+  int badge = 0;
+  int badgeClears = 0;
+
+  @override
+  Future<int> clearBadge() async {
+    badgeClears++;
+    final shown = badge;
+    badge = 0;
+    return shown;
+  }
 }
