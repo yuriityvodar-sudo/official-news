@@ -212,6 +212,69 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  group('the "1" on the app\'s icon (#153)', () {
+    test(
+      'goes when the app starts; the visit counts as from the icon',
+      () async {
+        final messaging = FakeMessaging(status: PushPermission.granted)
+          ..badge = 1;
+        final push = await started(messaging);
+
+        expect(messaging.badge, 0);
+        expect(sent('badge_open'), isEmpty);
+        push.didChangeAppLifecycleState(AppLifecycleState.paused);
+        expect(sent('badge_open'), [
+          {'via': 'icon'},
+        ]);
+      },
+    );
+
+    test('a visit begun by tapping a notification counts as a tap', () async {
+      final messaging = FakeMessaging(
+        status: PushPermission.granted,
+        initial: const PushTap(type: 'support'),
+      )..badge = 1;
+      final push = await started(messaging, navigator: GlobalKey());
+      await push
+          .open(const PushTap(type: 'support'))
+          .timeout(const Duration(milliseconds: 50), onTimeout: () {});
+
+      push.didChangeAppLifecycleState(AppLifecycleState.paused);
+      expect(sent('badge_open'), [
+        {'via': 'tap'},
+      ]);
+    });
+
+    test('is not counted when there was none', () async {
+      final messaging = FakeMessaging(status: PushPermission.granted);
+      final push = await started(messaging);
+      push.didChangeAppLifecycleState(AppLifecycleState.paused);
+
+      expect(messaging.badgeClears, 1);
+      expect(sent('badge_open'), isEmpty);
+    });
+
+    test(
+      'goes again each time the app comes back, each visit counted once',
+      () async {
+        final messaging = FakeMessaging(status: PushPermission.granted);
+        final push = await started(messaging);
+        messaging.badge = 1;
+
+        push.didChangeAppLifecycleState(AppLifecycleState.resumed);
+        await Future<void>.delayed(Duration.zero);
+        expect(messaging.badge, 0);
+        expect(messaging.badgeClears, 2);
+        push.didChangeAppLifecycleState(AppLifecycleState.paused);
+        push.didChangeAppLifecycleState(AppLifecycleState.paused);
+
+        expect(sent('badge_open'), [
+          {'via': 'icon'},
+        ]);
+      },
+    );
+  });
+
   group('asking for notifications', () {
     testWidgets('not before the third different article read', (tester) async {
       final navigator = GlobalKey<NavigatorState>();

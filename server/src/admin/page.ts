@@ -102,6 +102,7 @@ const EVENT_NAMES: Record<string, string> = {
   subscribe_result: "Subscription results",
   chat_question: "Chat questions",
   push_open: "Pushes opened",
+  badge_open: "Opened with the icon's 1",
   feed_load_failed: "Feed failed to load",
   first_open: "First opens",
   session_start: "Sessions started",

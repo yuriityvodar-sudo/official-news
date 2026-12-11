@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -91,6 +92,11 @@ abstract class Messaging {
   /// This phone's FCM token, for a reply to its message to us (#220); null
   /// when it has none yet.
   Future<String?> token();
+
+  /// Clears the number on the app's icon (iPhone, #153) and says what it
+  /// was: 0 when there was none, and always on Android, whose launcher shows
+  /// its own dot while a notification waits.
+  Future<int> clearBadge();
 }
 
 /// [Messaging] through the `firebase_messaging` plugin. Only used once
@@ -139,13 +145,22 @@ class FirebaseMessagingLayer implements Messaging {
   @override
   Future<void> unsubscribe(String topic) => _fcm.unsubscribeFromTopic(topic);
 
+  /// Without the badge: the reader is in the app already (#153).
   @override
   Future<void> showInForeground() =>
       _fcm.setForegroundNotificationPresentationOptions(
         alert: true,
-        badge: true,
+        badge: false,
         sound: true,
       );
+
+  static const _badge = MethodChannel('official_news/badge');
+
+  @override
+  Future<int> clearBadge() async {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return 0;
+    return await _badge.invokeMethod<int>('clear') ?? 0;
+  }
 
   @override
   Future<PushTap?> initialTap() async {
@@ -335,8 +350,37 @@ class Push with WidgetsBindingObserver {
     final initial = await _try('first notification', messaging.initialTap);
     if (initial != null) unawaited(open(initial));
     await _try('banner setting', messaging.showInForeground);
+    await _clearBadge();
     final now = await _try('permission', messaging.permission);
     if (now != null) await _apply(now);
+  }
+
+  /// The "1" on the app's icon (#153) goes once the app is in front. A visit
+  /// that began while it showed is counted when the app goes to the
+  /// background ([_countBadgeVisit]).
+  Future<void> _clearBadge() async {
+    final messaging = _messaging;
+    if (messaging == null) return;
+    final shown = await _try('badge', messaging.clearBadge);
+    if (shown != null && shown > 0) _badgeShown = true;
+  }
+
+  /// This visit began with the icon's 1 showing.
+  bool _badgeShown = false;
+
+  /// A notification was tapped during this visit.
+  bool _tapped = false;
+
+  /// `badge_open` for a visit that began with the 1 showing: `via` `tap` when
+  /// a notification was tapped during it (the tap brought the reader), else
+  /// `icon` (the app opened from its icon or the app switcher: what the badge
+  /// is for). Sent once the visit ends, when both are known.
+  void _countBadgeVisit() {
+    if (_badgeShown) {
+      unawaited(analytics.badgeOpen(via: _tapped ? 'tap' : 'icon'));
+    }
+    _badgeShown = false;
+    _tapped = false;
   }
 
   /// Turns push off again (tests), forgetting this run as an app quit would:
@@ -351,6 +395,8 @@ class Push with WidgetsBindingObserver {
     _messaging = null;
     _prefs = null;
     _confirmed.clear();
+    _badgeShown = false;
+    _tapped = false;
     _enabling = null;
     // A new chain: the old one may belong to an earlier test's fake clock.
     _syncing = Future.value();
@@ -418,6 +464,7 @@ class Push with WidgetsBindingObserver {
   /// notification's language; the feed alone when it cannot be loaded. Our
   /// reply to a reader's message opens the messages screen (#220).
   Future<void> open(PushTap tap) async {
+    _tapped = true;
     if (tap.support) {
       unawaited(
         analytics.pushOpened(
@@ -454,11 +501,15 @@ class Push with WidgetsBindingObserver {
     _opened.value++;
   }
 
-  /// Back in the app: notifications may have been turned on or off in the iOS
-  /// Settings app, and a failed topic change is tried again.
+  /// Back in the app: the icon's "1" goes, notifications may have been turned
+  /// on or off in the iOS Settings app, and a failed topic change is tried
+  /// again.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_refresh());
+    if (state == AppLifecycleState.paused) _countBadgeVisit();
+    if (state != AppLifecycleState.resumed) return;
+    unawaited(_clearBadge());
+    unawaited(_refresh());
   }
 
   Future<void> _refresh() async {
