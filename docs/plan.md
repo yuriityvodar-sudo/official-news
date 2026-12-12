@@ -389,7 +389,7 @@ The whole MVP fits Cloudflare's free plan; the first cost appears at about 10,00
 | What | Free limit | Our use | Share |
 | --- | --- | --- | --- |
 | Worker requests | 100,000 a day | Fetcher: 1,440 runs a day | 1.5% |
-| D1 rows read | 5 million a day | Fetcher: about 40,000 | under 1% |
+| D1 rows read | 5 million a day | Everything, measured (`wrangler d1 info` and `d1 insights`, 9 Dec 2026): 3.16M a day, weekdays 2.9–3.5M, weekends about 2M (2.3–2.7M on weekdays in late November). About 44% the feeds' lists (For you reads its 7 days and keeps the ranking 5 minutes), about 29% the queries that run every minute: the fetcher's lists of sources and outlets 0.46M, the summary queue's two checks 0.28M, the stories' newest headline per country 0.16M. #379 cuts about 0.49M of them: the fetcher sorts its lists itself (D1 counts every row an `ORDER BY` sorts a second time), and the summary queue has its own index, without the articles that used up their tries (Roman, 9 Dec: stay on the free plan) | 63% on 9 Dec; about 53% after #379 (estimate) |
 | D1 rows written | 100,000 a day | Fetcher and AI: about 7,000 | about 7% |
 | Workers AI | 10,000 Neurons a day | Phase 1: about 85–540 summaries a day fit, depending on the model | — |
 | Worker requests, website (#88) | the same 100,000 a day, per account | 1 per page view (cache hits count too) | 6.5% at 6,500 views a day, the line to plan the next step at (research note, #85) |

@@ -257,19 +257,24 @@ async function takeCall(env: Env, hour: string): Promise<boolean> {
 }
 
 /**
+ * summariesWaiting's check: from the summary queue's own index (#379), the
+ * items with tries left fetched between ?2 and ?1, so the ones that used up
+ * their tries are not read every minute. MAX_ATTEMPTS is written out, as
+ * SQLite uses a partial index only for a query stating its condition.
+ * Exported for its test.
+ */
+export const SUMMARIES_WAITING_SQL = `SELECT 1 AS waiting FROM articles INDEXED BY articles_summary_queue
+  WHERE summarized_at IS NULL AND summary_attempts < ${MAX_ATTEMPTS} AND fetched_at < ?1 AND fetched_at > ?2 LIMIT 1`;
+
+/**
  * Whether an item of the last day has waited TITLES.summariesWaitMinutes for
  * its summary: then the summaries come first and the stories' headlines wait
  * (Yurii's review of #290), so a busy news day never leaves decisions without
- * summaries, whatever the hour's limit. The unsummarized items by their index
- * (articles_unsummarized), a few rows.
+ * summaries, whatever the hour's limit. A few rows (SUMMARIES_WAITING_SQL).
  */
 async function summariesWaiting(env: Env, now: Date): Promise<boolean> {
   const ago = (minutes: number) => `${new Date(now.getTime() - minutes * 60_000).toISOString().slice(0, 19)}Z`;
-  const row = await env.DB.prepare(
-    "SELECT 1 AS waiting FROM articles WHERE summarized_at IS NULL AND summary_attempts < ?1 AND fetched_at < ?2 AND fetched_at > ?3 LIMIT 1",
-  )
-    .bind(MAX_ATTEMPTS, ago(TITLES.summariesWaitMinutes), ago(24 * 60))
-    .first();
+  const row = await env.DB.prepare(SUMMARIES_WAITING_SQL).bind(ago(TITLES.summariesWaitMinutes), ago(24 * 60)).first();
   return row !== null;
 }
 

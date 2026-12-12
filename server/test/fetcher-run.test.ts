@@ -1255,4 +1255,25 @@ describe("runFetcher: news outlets' headlines (#230, the aggregator)", () => {
     const run = log.mock.calls.map(([line]) => JSON.parse(String(line))).find((line) => line.message === "fetcher run");
     expect(run).toMatchObject({ sources: LIMITS.callsPerRun, waiting: 7 });
   });
+
+  it("reads each source and outlet once a run: the Worker sorts them, as D1 counts a row SQLite sorts twice (#379)", async () => {
+    // Added in another order than the checks', so the order comes from the sort: xx-b's full check
+    // is due (two hours ago), xx-a was never checked, and the outlets come newest check first.
+    await addSource("xx-b", "https://xx-b.test/feed.xml", "rss", null, "2026-10-14T13:00:00Z");
+    await addSource("xx-a", "https://xx-a.test/feed.xml", "rss");
+    for (let i = 0; i < 20; i++) await addOutlet(`xx-o${String(i).padStart(2, "0")}`, { everyMinutes: 1 }, "[]", `2026-10-14T14:${40 - i}:00Z`);
+    const tables = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM sources) + (SELECT COUNT(*) FROM outlets) AS n").first<number>("n");
+    const called: string[] = [];
+    const call = async (source: SourceRow) => {
+      called.push(source.id);
+      return { sourceId: source.id, ok: true, unchanged: true, saved: 0, headlines: 0 } as SourceCheck;
+    };
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const rows = await d1Rows(() => runFetcher(env, { now: NOW, call }));
+    // The lists are the run's only reads here (the calls are stubbed): one row each, not two.
+    expect(rows.read).toBeLessThanOrEqual(tables ?? 0);
+    // Still in the order SQL sorted them: never checked first, then the one checked longest ago.
+    expect(called.slice(0, 3)).toEqual(["xx-a", "xx-b", "xx-o19"]);
+    expect(called).toHaveLength(22);
+  });
 });

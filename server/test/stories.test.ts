@@ -6,7 +6,8 @@ import worker, { CRONS } from "../src/index";
 import { runCleanup } from "../src/health/cleanup";
 import { BUILD, type StoryCalls, WARM_UP, buildCountryStories, dueCountries, newestHeadlines, storiesStep, warmUp } from "../src/stories";
 import { STORIES, type Story, clusterHeadlines, headlineWords, storyScore, terms, topStories } from "../src/stories/cluster";
-import { TITLES, type WriteTitles, storyTitles, toTitles } from "../src/stories/titles";
+import { SUMMARIES_WAITING_SQL, TITLES, type WriteTitles, storyTitles, toTitles } from "../src/stories/titles";
+import { MAX_ATTEMPTS } from "../src/summarizer";
 import { HEADLINES_2026_11_01 } from "./fixtures/headlines-2026-11-01";
 import { chat, fakeAi } from "./helpers";
 
@@ -421,6 +422,22 @@ describe("story titles (#230 step 3)", () => {
     await fetched("stuck", 25 * 60);
     await storyTitles(env, "CZ", czStories(), counting, NOW);
     expect(calls).toBe(TITLES.perBuild);
+  });
+
+  it("checks for waiting summaries by the queue's own index: the items given up are not read (#379)", async () => {
+    const ago = (minutes: number) => `${new Date(NOW.getTime() - minutes * 60_000).toISOString().slice(0, 19)}Z`;
+    for (let i = 0; i < 30; i++) {
+      await env.DB.prepare(
+        `INSERT INTO articles (id, source_id, url, original_title, published_at, fetched_at, summary_attempts)
+         VALUES (?1, 'de-federal-government', 'https://example.gov/' || ?1, 'T', ?2, ?2, ?3)`,
+      )
+        .bind(`given-up-${i}`, ago(TITLES.summariesWaitMinutes + 1 + i), MAX_ATTEMPTS)
+        .run();
+    }
+    const { results, meta } = await env.DB.prepare(SUMMARIES_WAITING_SQL).bind(ago(TITLES.summariesWaitMinutes), ago(24 * 60)).all();
+    expect(results).toEqual([]);
+    // It read all 30 before #379, every minute.
+    expect(meta.rows_read).toBeLessThanOrEqual(1);
   });
 
   it("keeps a story's headline, without a call, when it comes under a new id with at least half of its outlets' headlines", async () => {
